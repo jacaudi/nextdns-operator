@@ -1,0 +1,209 @@
+[
+  {
+    "method": "GET",
+    "path": "/profiles/abc123"
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123",
+    "body": {
+      "name": "Baseline Profile"
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/security",
+    "body": {
+      "aiThreatDetection": true,
+      "cryptojacking": true,
+      "csam": true,
+      "ddns": true,
+      "dga": true,
+      "dnsRebinding": false,
+      "googleSafeBrowsing": false,
+      "idnHomographs": true,
+      "nrd": true,
+      "parking": false,
+      "threatIntelligenceFeeds": false,
+      "typosquatting": false
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/privacy",
+    "body": {
+      "allowAffiliate": true,
+      "disguisedTrackers": false
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/privacy/blocklists",
+    "body": [
+      {
+        "id": "nextdns-recommended"
+      },
+      {
+        "id": "oisd"
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/privacy/natives",
+    "body": [
+      {
+        "id": "apple"
+      },
+      {
+        "id": "samsung"
+      }
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/parentalControl",
+    "body": {
+      "blockBypass": true,
+      "safeSearch": true,
+      "youtubeRestrictedMode": true
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/parentalControl/categories",
+    "body": [
+      {
+        "active": true,
+        "id": "porn",
+        "recreation": false
+      },
+      {
+        "active": true,
+        "id": "gambling",
+        "recreation": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/parentalControl/services",
+    "body": [
+      {
+        "active": true,
+        "id": "tiktok",
+        "recreation": false
+      },
+      {
+        "active": true,
+        "id": "instagram",
+        "recreation": false
+      }
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/settings",
+    "body": {
+      "bav": true,
+      "blockPage": {
+        "enabled": false
+      },
+      "logs": {
+        "drop": {
+          "domain": true,
+          "ip": false
+        },
+        "enabled": true,
+        "location": "eu",
+        "retention": 2592000
+      },
+      "performance": {
+        "cacheBoost": true,
+        "cnameFlattening": false,
+        "ecs": false
+      },
+      "web3": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/rewrites"
+  },
+  {
+    "method": "POST",
+    "path": "/profiles/abc123/rewrites",
+    "body": {
+      "content": "192.168.1.1",
+      "name": "router.lan"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/profiles/abc123/rewrites",
+    "body": {
+      "content": "192.168.1.10",
+      "name": "nas.lan"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/denylist",
+    "body": [
+      {
+        "active": true,
+        "id": "ref-deny.example.com"
+      },
+      {
+        "active": false,
+        "id": "ref-deny-off.example.com"
+      },
+      {
+        "active": true,
+        "id": "inline-deny.example.com"
+      },
+      {
+        "active": false,
+        "id": "inline-deny-off.example.com"
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/allowlist",
+    "body": [
+      {
+        "active": true,
+        "id": "ref-allow.example.com"
+      },
+      {
+        "active": false,
+        "id": "ref-allow-off.example.com"
+      },
+      {
+        "active": true,
+        "id": "inline-allow.example.com"
+      },
+      {
+        "active": false,
+        "id": "inline-allow-off.example.com"
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/security/tlds",
+    "body": [
+      {
+        "id": "zip"
+      },
+      {
+        "id": "mov"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/setup"
+  }
+]

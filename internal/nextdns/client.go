@@ -15,11 +15,25 @@ type Client struct {
 	client *nextdns.Client
 }
 
+// Option configures a Client built by NewClient.
+type Option struct {
+	sdk nextdns.ClientOption
+}
+
+// WithBaseURL points the client at another API root instead of api.nextdns.io,
+// such as an httptest server in tests.
+func WithBaseURL(baseURL string) Option {
+	return Option{sdk: nextdns.WithBaseURL(baseURL)}
+}
+
 // NewClient creates a new NextDNS API client
-func NewClient(apiKey string) (*Client, error) {
-	client, err := nextdns.New(
-		nextdns.WithAPIKey(nextdns.Secret(apiKey)),
-	)
+func NewClient(apiKey string, opts ...Option) (*Client, error) {
+	sdkOpts := make([]nextdns.ClientOption, 0, 1+len(opts))
+	sdkOpts = append(sdkOpts, nextdns.WithAPIKey(nextdns.Secret(apiKey)))
+	for _, o := range opts {
+		sdkOpts = append(sdkOpts, o.sdk)
+	}
+	client, err := nextdns.New(sdkOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create NextDNS client: %w", err)
 	}

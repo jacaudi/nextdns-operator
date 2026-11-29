@@ -1,0 +1,93 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123",
+    "body": {
+      "name": "Baseline Profile"
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/security",
+    "body": {
+      "aiThreatDetection": true,
+      "cryptojacking": true,
+      "csam": true,
+      "ddns": false,
+      "dga": true,
+      "dnsRebinding": true,
+      "googleSafeBrowsing": true,
+      "idnHomographs": true,
+      "nrd": false,
+      "parking": true,
+      "threatIntelligenceFeeds": true,
+      "typosquatting": true
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/privacy",
+    "body": {
+      "allowAffiliate": false,
+      "disguisedTrackers": true
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/privacy/blocklists",
+    "body": null
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/privacy/natives",
+    "body": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/parentalControl",
+    "body": {
+      "blockBypass": false,
+      "safeSearch": false,
+      "youtubeRestrictedMode": false
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123/settings",
+    "body": {
+      "bav": false,
+      "blockPage": {
+        "enabled": true
+      },
+      "logs": {
+        "drop": {
+          "domain": false,
+          "ip": true
+        },
+        "enabled": true
+      },
+      "performance": {
+        "cacheBoost": true,
+        "cnameFlattening": true,
+        "ecs": true
+      },
+      "web3": false
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/rewrites"
+  },
+  {
+    "method": "DELETE",
+    "path": "/profiles/abc123/rewrites/rw-keep"
+  },
+  {
+    "method": "DELETE",
+    "path": "/profiles/abc123/rewrites/rw-stale"
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/setup"
+  }
+]
