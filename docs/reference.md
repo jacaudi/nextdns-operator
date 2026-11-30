@@ -196,6 +196,16 @@ At least one day must be set under `times`.
 | **ReferencesResolved** | All referenced lists exist and are ready | One or more list references are missing or not ready |
 | **ObserveOnly** | Profile is in observe-only mode (reading remote, not writing) | Profile is in managed mode |
 
+A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mode, **Synced**) to False with its own reason, and the operator retries only at the sync period (`--sync-period`; never when it is 0) instead of every 60 seconds. A change to the credentials Secret or to the spec reconciles the profile at once. The same reason labels `nextdns_profiles_sync_errors_total`.
+
+| Reason | Cause | Fix |
+|--------|-------|-----|
+| `Unauthorized` | NextDNS answered 403: the API key is wrong or revoked | Put a valid key in the credentials Secret |
+| `ProfileNotFound` | NextDNS answered 404: the profile was deleted outside the operator, or `spec.profileID` is wrong | Correct `spec.profileID`. In managed mode that works only before `status.profileID` is set; after that the operator keeps using it, so delete and recreate the `NextDNSProfile` |
+| `SyncFailed` / `ObserveFailed` | Any other error (network, 5xx, rejected body) | Retried every 60 seconds; see `message` |
+
+On deletion, a 404 from NextDNS means the profile is already gone and counts as deleted.
+
 ---
 
 ## NextDNSAllowlist
