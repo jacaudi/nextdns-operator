@@ -290,7 +290,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			"profileID", profile.Status.ProfileID,
 			"allowlistCount", len(dedupeEntries(resolvedLists.Allowlist)),
 			"denylistCount", len(dedupeEntries(resolvedLists.Denylist)),
-			"tldCount", countActiveEntries(resolvedLists.TLDs))
+			"tldCount", countActiveEntries(dedupeEntries(resolvedLists.TLDs)))
 	} else {
 		logger.Info("Managed profile status unchanged, skipping status update",
 			"profileID", profile.Status.ProfileID)

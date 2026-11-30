@@ -200,7 +200,7 @@ Each `DomainEntry` has:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `domain` | string | Yes | | Domain name, max 253 chars. Punycode (`xn--`) labels, the last one included, are accepted; write Unicode names in Punycode. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase). NextDNS entries cover the domain and all its subdomains, so `*.example.com` and `example.com` are the same entry (both block or allow example.com too). When both appear, one entry is sent, active if either is. |
+| `domain` | string | Yes | | Domain name, max 253 chars. Punycode (`xn--`) labels, the last one included, are accepted; write Unicode names in Punycode. NextDNS entries cover the domain and all its subdomains, so a leading `*.` is accepted but stripped before sending: `*.example.com` is sent as `example.com` and also covers `example.com` itself. When both appear, one entry is sent, active if either is. IDs are lowercased (NextDNS rejects uppercase). |
 | `active` | *bool | No | `true` | Whether this entry is enabled |
 | `reason` | string | No | | Why this domain is allowlisted |
 
