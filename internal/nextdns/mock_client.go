@@ -441,7 +441,10 @@ func (m *MockClient) GetDenylist(ctx context.Context, profileID string) ([]*next
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.Denylists[profileID], nil
+	if d := m.Denylists[profileID]; d != nil {
+		return d, nil
+	}
+	return []*nextdns.DenylistEntry{}, nil
 }
 
 // GetAllowlist retrieves mock allowlist

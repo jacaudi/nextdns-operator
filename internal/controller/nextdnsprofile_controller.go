@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -774,9 +775,18 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 			if err != nil {
 				return fmt.Errorf("failed to read denylist: %w", err)
 			}
+			// The client returns a non-nil slice for a successful read; nil means a
+			// missing or empty response, and replacing from it would wipe the remote list.
+			if remote == nil {
+				return errors.New("failed to read denylist: empty response")
+			}
 			entries := make([]nextdns.DomainEntry, 0, len(remote))
 			for _, e := range remote {
-				entries = append(entries, nextdns.DomainEntry{Domain: e.ID, Active: boolValue(e.Active, false)})
+				if e == nil {
+					continue
+				}
+				// An entry without the active key is on at NextDNS: fail toward blocking.
+				entries = append(entries, nextdns.DomainEntry{Domain: e.ID, Active: boolValue(e.Active, true)})
 			}
 			domainPiece = remoteDomainPiece(entries, profile.Status.AppliedTLDs, lists.TLDs)
 		}
