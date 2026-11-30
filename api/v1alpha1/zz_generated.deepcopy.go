@@ -1293,6 +1293,11 @@ func (in *NextDNSProfileStatus) DeepCopyInto(out *NextDNSProfileStatus) {
 		*out = new(AggregatedCounts)
 		**out = **in
 	}
+	if in.AppliedTLDs != nil {
+		in, out := &in.AppliedTLDs, &out.AppliedTLDs
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.ReferencedResources != nil {
 		in, out := &in.ReferencedResources, &out.ReferencedResources
 		*out = new(ReferencedResources)

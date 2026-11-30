@@ -33,6 +33,17 @@ func TestDenylistWithTLDs(t *testing.T) {
 			want:     []nextdns.DomainEntry{{Domain: "zip", Active: true}},
 		},
 		{
+			name:     "TLD list wins with its own active flag",
+			denylist: []nextdns.DomainEntry{{Domain: "co.uk", Active: true}},
+			tlds:     []nextdns.DomainEntry{{Domain: "co.uk", Active: false}},
+			want:     []nextdns.DomainEntry{{Domain: "co.uk", Active: false}},
+		},
+		{
+			name: "duplicate inside the TLD piece",
+			tlds: []nextdns.DomainEntry{{Domain: "zip", Active: false}, {Domain: "zip", Active: true}},
+			want: []nextdns.DomainEntry{{Domain: "zip", Active: true}},
+		},
+		{
 			name:     "duplicate inside denylist",
 			denylist: []nextdns.DomainEntry{{Domain: "x.com", Active: true}, {Domain: "x.com", Active: false}},
 			want:     []nextdns.DomainEntry{{Domain: "x.com", Active: true}},
@@ -58,6 +69,44 @@ func TestDenylistWithTLDs(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestRemoteDomainPiece(t *testing.T) {
+	tests := []struct {
+		name    string
+		remote  []nextdns.DomainEntry
+		applied []string
+		tlds    []nextdns.DomainEntry
+		want    []nextdns.DomainEntry
+	}{
+		{
+			name:    "drops applied TLDs",
+			remote:  []nextdns.DomainEntry{{Domain: "bad.example", Active: true}, {Domain: "zip", Active: true}},
+			applied: []string{"zip"},
+			tlds:    []nextdns.DomainEntry{{Domain: "tk", Active: true}, {Domain: "xyz", Active: true}},
+			want:    []nextdns.DomainEntry{{Domain: "bad.example", Active: true}},
+		},
+		{
+			name:   "drops current TLDs",
+			remote: []nextdns.DomainEntry{{Domain: "bad.example", Active: false}, {Domain: "tk", Active: true}},
+			tlds:   []nextdns.DomainEntry{{Domain: "tk", Active: true}},
+			want:   []nextdns.DomainEntry{{Domain: "bad.example", Active: false}},
+		},
+		{name: "empty remote", want: []nextdns.DomainEntry{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := remoteDomainPiece(tt.remote, tt.applied, tt.tlds)
+			require.NotNil(t, got)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestTLDIDs(t *testing.T) {
+	got := tldIDs([]nextdns.DomainEntry{{Domain: "tk", Active: true}, {Domain: "xyz", Active: false}, {Domain: "tk", Active: true}})
+	assert.Equal(t, []string{"tk", "xyz"}, got)
+	assert.Nil(t, tldIDs(nil))
 }
 
 func TestMergedListToSync(t *testing.T) {

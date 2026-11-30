@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -59,14 +60,16 @@ type fakeNextDNS struct {
 
 	// remoteRewrites is the JSON array GET /profiles/{id}/rewrites returns.
 	remoteRewrites string
+	// remoteDenylist is the JSON array GET /profiles/{id}/denylist returns; empty means [].
+	remoteDenylist string
 
 	mu       sync.Mutex
 	requests []recordedRequest
 }
 
-func newFakeNextDNS(t *testing.T, remoteRewrites string) (*fakeNextDNS, *httptest.Server) {
+func newFakeNextDNS(t *testing.T, remoteRewrites, remoteDenylist string) (*fakeNextDNS, *httptest.Server) {
 	t.Helper()
-	f := &fakeNextDNS{t: t, remoteRewrites: remoteRewrites}
+	f := &fakeNextDNS{t: t, remoteRewrites: remoteRewrites, remoteDenylist: remoteDenylist}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -114,6 +117,8 @@ func (f *fakeNextDNS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(fmt.Sprintf(`{"id":%q,"name":"Baseline Profile","fingerprint":"fp-%s"}`, segments[1], segments[1]))
 	case r.Method == http.MethodGet && len(segments) == 3 && segments[2] == "rewrites":
 		writeJSON(f.remoteRewrites)
+	case r.Method == http.MethodGet && len(segments) == 3 && segments[2] == "denylist":
+		writeJSON(cmp.Or(f.remoteDenylist, `[]`))
 	case r.Method == http.MethodPost && len(segments) == 3 && segments[2] == "rewrites":
 		writeJSON(`{"id":"rw-created"}`)
 	case r.Method == http.MethodGet && len(segments) == 3 && segments[2] == "setup":
@@ -287,6 +292,22 @@ func referencedLists() []client.Object {
 				{TLD: "xyz", Active: new(false)},
 			}},
 		},
+		&nextdnsv1alpha1.NextDNSTLDList{
+			ObjectMeta: metav1.ObjectMeta{Name: "owner-tlds", Namespace: "default"},
+			Spec: nextdnsv1alpha1.NextDNSTLDListSpec{TLDs: []nextdnsv1alpha1.TLDEntry{
+				{TLD: "tk"},
+				{TLD: "xyz"},
+			}},
+		},
+	}
+}
+
+// tldOnlySpec has a TLD list as its only denylist source.
+func tldOnlySpec() nextdnsv1alpha1.NextDNSProfileSpec {
+	return nextdnsv1alpha1.NextDNSProfileSpec{
+		Name:           "Baseline Profile",
+		CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-credentials"},
+		TLDListRefs:    []nextdnsv1alpha1.ListReference{{Name: "owner-tlds"}},
 	}
 }
 
@@ -298,6 +319,7 @@ func referencedLists() []client.Object {
 func TestReconcileRequestBodies(t *testing.T) {
 	const stale = `[{"id":"rw-keep","name":"router.lan","type":"A","content":"192.168.1.1"},` +
 		`{"id":"rw-stale","name":"stale.lan","type":"A","content":"10.0.0.5"}]`
+	const remoteWithZip = `[{"id":"bad.example","active":true},{"id":"zip","active":true}]`
 
 	tests := []struct {
 		name           string
@@ -305,27 +327,71 @@ func TestReconcileRequestBodies(t *testing.T) {
 		statusID       string // status.profileID before the reconcile
 		deleting       bool
 		remoteRewrites string
+		remoteDenylist string
+		status         nextdnsv1alpha1.NextDNSProfileStatus // overrides; ProfileID comes from statusID
+		wantApplied    []string                             // status.appliedTLDs after the reconcile
 	}{
 		// No profile ID anywhere: POST /profiles, then the full sync.
-		{name: "create", spec: fullSpec(), remoteRewrites: `[]`},
+		{name: "create", spec: fullSpec(), remoteRewrites: `[]`, wantApplied: []string{"zip", "mov", "xyz"}},
 		// spec.profileID set: adopt the existing profile, then the full sync.
 		{name: "adopt", spec: func() nextdnsv1alpha1.NextDNSProfileSpec {
 			s := fullSpec()
 			s.ProfileID = fakeProfileID
 			return s
-		}(), remoteRewrites: `[]`},
+		}(), remoteRewrites: `[]`, wantApplied: []string{"zip", "mov", "xyz"}},
 		// status.profileID set: steady-state resync; one rewrite kept, one stale.
-		{name: "update", spec: fullSpec(), statusID: fakeProfileID, remoteRewrites: stale},
+		{name: "update", spec: fullSpec(), statusID: fakeProfileID, remoteRewrites: stale, wantApplied: []string{"zip", "mov", "xyz"}},
 		// Defaults, all-inactive lists and an explicit rewrite clear.
 		{name: "defaults", spec: defaultsSpec(), statusID: fakeProfileID, remoteRewrites: stale},
 		// Deleting a profile the operator created: DELETE /profiles/{id}.
 		{name: "delete", spec: fullSpec(), statusID: fakeProfileID, deleting: true, remoteRewrites: `[]`},
+		// A TLD list is the only denylist source: the remote domain entries are kept,
+		// the entries the operator applied before (zip) are replaced.
+		{
+			name: "tld-only", spec: tldOnlySpec(), statusID: fakeProfileID,
+			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"zip"}},
+			remoteDenylist: remoteWithZip, wantApplied: []string{"tk", "xyz"},
+		},
+		// Inline domains manage the domain piece: no read, the remote domains are replaced.
+		{
+			name: "tld-and-domains", statusID: fakeProfileID,
+			spec: func() nextdnsv1alpha1.NextDNSProfileSpec {
+				s := tldOnlySpec()
+				s.Denylist = []nextdnsv1alpha1.DomainEntry{{Domain: "ads.example"}}
+				return s
+			}(),
+			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"zip"}},
+			remoteDenylist: remoteWithZip, wantApplied: []string{"tk", "xyz"},
+		},
+		// An explicit empty denylist clears the domain piece; the TLD piece stays.
+		{
+			name: "tld-and-empty-denylist", statusID: fakeProfileID,
+			spec: func() nextdnsv1alpha1.NextDNSProfileSpec {
+				s := tldOnlySpec()
+				s.Denylist = []nextdnsv1alpha1.DomainEntry{}
+				return s
+			}(),
+			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"zip"}},
+			remoteDenylist: remoteWithZip, wantApplied: []string{"tk", "xyz"},
+		},
+		// Every TLD list ref removed: only the entries the operator applied go.
+		{
+			name: "tld-refs-removed", statusID: fakeProfileID,
+			spec: nextdnsv1alpha1.NextDNSProfileSpec{
+				Name:           "Baseline Profile",
+				CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-credentials"},
+			},
+			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"tk", "xyz"}},
+			remoteDenylist: `[{"id":"bad.example","active":true},{"id":"tk","active":true},{"id":"xyz","active":true}]`,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			api, srv := newFakeNextDNS(t, tc.remoteRewrites)
+			api, srv := newFakeNextDNS(t, tc.remoteRewrites, tc.remoteDenylist)
 
+			status := tc.status
+			status.ProfileID = tc.statusID
 			profile := &nextdnsv1alpha1.NextDNSProfile{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:       "baseline",
@@ -334,7 +400,7 @@ func TestReconcileRequestBodies(t *testing.T) {
 					Finalizers: []string{FinalizerName},
 				},
 				Spec:   tc.spec,
-				Status: nextdnsv1alpha1.NextDNSProfileStatus{ProfileID: tc.statusID},
+				Status: status,
 			}
 			if tc.deleting {
 				profile.DeletionTimestamp = new(metav1.Now())
@@ -374,6 +440,9 @@ func TestReconcileRequestBodies(t *testing.T) {
 				if synced == nil || synced.Status != metav1.ConditionTrue {
 					t.Fatalf("profile not synced: %+v", synced)
 				}
+				if !slices.Equal(got.Status.AppliedTLDs, tc.wantApplied) {
+					t.Fatalf("status.appliedTLDs = %v, want %v", got.Status.AppliedTLDs, tc.wantApplied)
+				}
 			}
 
 			assertGolden(t, filepath.Join("testdata", "nextdns_requests", tc.name+".json"), api.Requests())
@@ -403,6 +472,9 @@ func keepEmptyLists(spec nextdnsv1alpha1.NextDNSProfileSpec) func(context.Contex
 		}
 		if spec.Allowlist != nil && len(spec.Allowlist) == 0 {
 			p.Spec.Allowlist = []nextdnsv1alpha1.DomainEntry{}
+		}
+		if spec.Privacy != nil && spec.Privacy.Natives != nil && len(spec.Privacy.Natives) == 0 && p.Spec.Privacy != nil {
+			p.Spec.Privacy.Natives = []nextdnsv1alpha1.NativeEntry{}
 		}
 		return nil
 	}

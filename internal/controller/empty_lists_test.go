@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	sdknextdns "github.com/jacaudi/nextdns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -279,4 +280,183 @@ func assertFinalizerPatch(t *testing.T, data []byte, want string) {
 	require.Equal(t, []string{"finalizers", "resourceVersion"}, keys, "patch: %s", data)
 	assert.Equal(t, []any{want}, md["finalizers"])
 	assert.NotEmpty(t, md["resourceVersion"])
+}
+
+// refsTestRig reconciles one profile repeatedly against a MockClient, so a test
+// can edit the spec between reconciles and see what the operator remembers.
+type refsTestRig struct {
+	t    *testing.T
+	k8s  client.Client
+	r    *NextDNSProfileReconciler
+	mock *nextdns.MockClient
+	key  types.NamespacedName
+}
+
+func newRefsTestRig(t *testing.T, spec nextdnsv1alpha1.NextDNSProfileSpec, objs ...client.Object) *refsTestRig {
+	t.Helper()
+	spec.Name = "Refs"
+	spec.CredentialsRef = nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-credentials"}
+	profile := &nextdnsv1alpha1.NextDNSProfile{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "default", Generation: 1, Finalizers: []string{FinalizerName}},
+		Spec:       spec,
+		Status:     nextdnsv1alpha1.NextDNSProfileStatus{ProfileID: fakeProfileID},
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "nextdns-credentials", Namespace: "default"},
+		Data:       map[string][]byte{"api-key": []byte(fakeAPIKey)},
+	}
+	scheme := newTestScheme()
+	k8s := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(append(objs, profile, secret)...).WithStatusSubresource(profile).Build()
+	mock := nextdns.NewMockClient()
+	return &refsTestRig{
+		t: t, k8s: k8s, mock: mock,
+		key: types.NamespacedName{Name: "p", Namespace: "default"},
+		r: &NextDNSProfileReconciler{Client: k8s, Scheme: scheme, ClientFactory: func(string) (nextdns.ClientInterface, error) {
+			return mock, nil
+		}},
+	}
+}
+
+// reconcile edits the stored spec with edit, then runs one Reconcile.
+func (g *refsTestRig) reconcile(edit func(*nextdnsv1alpha1.NextDNSProfileSpec)) {
+	g.t.Helper()
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(g.t, g.k8s.Get(g.t.Context(), g.key, p))
+	if edit != nil {
+		edit(&p.Spec)
+		require.NoError(g.t, g.k8s.Update(g.t.Context(), p))
+	}
+	_, err := g.r.Reconcile(g.t.Context(), ctrl.Request{NamespacedName: g.key})
+	require.NoError(g.t, err)
+}
+
+func (g *refsTestRig) denylistIDs() []string {
+	var ids []string
+	for _, e := range g.mock.Denylists[fakeProfileID] {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
+func (g *refsTestRig) appliedTLDs() []string {
+	g.t.Helper()
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(g.t, g.k8s.Get(g.t.Context(), g.key, p))
+	return p.Status.AppliedTLDs
+}
+
+func TestSyncWithNextDNS_RemovingOneRefKeepsListManaged(t *testing.T) {
+	t.Run("denylistRefs", func(t *testing.T) {
+		domains := func(name, domain string) *nextdnsv1alpha1.NextDNSDenylist {
+			return &nextdnsv1alpha1.NextDNSDenylist{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+				Spec:       nextdnsv1alpha1.NextDNSDenylistSpec{Domains: []nextdnsv1alpha1.DomainEntry{{Domain: domain}}},
+			}
+		}
+		rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+			DenylistRefs: []nextdnsv1alpha1.ListReference{{Name: "list-a"}, {Name: "list-b"}},
+		}, domains("list-a", "a.example"), domains("list-b", "b.example"))
+
+		rig.reconcile(nil)
+		assert.Equal(t, []string{"a.example", "b.example"}, rig.denylistIDs())
+
+		rig.reconcile(func(s *nextdnsv1alpha1.NextDNSProfileSpec) {
+			s.DenylistRefs = []nextdnsv1alpha1.ListReference{{Name: "list-a"}}
+		})
+		assert.Equal(t, []string{"a.example"}, rig.denylistIDs())
+	})
+
+	t.Run("tldListRefs with unmanaged domains", func(t *testing.T) {
+		tlds := func(name, tld string) *nextdnsv1alpha1.NextDNSTLDList {
+			return &nextdnsv1alpha1.NextDNSTLDList{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+				Spec:       nextdnsv1alpha1.NextDNSTLDListSpec{TLDs: []nextdnsv1alpha1.TLDEntry{{TLD: tld}}},
+			}
+		}
+		rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+			TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}, {Name: "t2"}},
+		}, tlds("t1", "tk"), tlds("t2", "ml"))
+		rig.mock.Denylists[fakeProfileID] = []*sdknextdns.DenylistEntry{{ID: "dash.example", Active: new(true)}}
+
+		rig.reconcile(nil)
+		assert.Equal(t, []string{"dash.example", "tk", "ml"}, rig.denylistIDs())
+		assert.Equal(t, []string{"tk", "ml"}, rig.appliedTLDs())
+
+		rig.reconcile(func(s *nextdnsv1alpha1.NextDNSProfileSpec) {
+			s.TLDListRefs = []nextdnsv1alpha1.ListReference{{Name: "t1"}}
+		})
+		assert.Equal(t, []string{"dash.example", "tk"}, rig.denylistIDs())
+		assert.Equal(t, []string{"tk"}, rig.appliedTLDs())
+
+		rig.reconcile(func(s *nextdnsv1alpha1.NextDNSProfileSpec) { s.TLDListRefs = nil })
+		assert.Equal(t, []string{"dash.example"}, rig.denylistIDs())
+		assert.Nil(t, rig.appliedTLDs())
+	})
+}
+
+// TestSyncWithNextDNS_ListsAreIndependent pins G19: each list is sent only when
+// its own fields ask for it.
+func TestSyncWithNextDNS_ListsAreIndependent(t *testing.T) {
+	okList := &nextdnsv1alpha1.NextDNSAllowlist{
+		ObjectMeta: metav1.ObjectMeta{Name: "ok-list", Namespace: "default"},
+		Spec:       nextdnsv1alpha1.NextDNSAllowlistSpec{Domains: []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example"}}},
+	}
+	oisd := &nextdnsv1alpha1.PrivacySpec{Blocklists: []nextdnsv1alpha1.BlocklistEntry{{ID: "oisd"}}}
+
+	tests := []struct {
+		name string
+		spec nextdnsv1alpha1.NextDNSProfileSpec
+		objs []client.Object
+		// wantCalls maps a method to the expected list argument; a nil value means "no check on the argument".
+		wantCalls  map[string]any
+		wantAbsent []string
+	}{
+		{
+			name:       "only privacy blocklists",
+			spec:       nextdnsv1alpha1.NextDNSProfileSpec{Privacy: oisd},
+			wantCalls:  map[string]any{"SyncPrivacyBlocklists": []string{"oisd"}},
+			wantAbsent: []string{"SyncDenylist", "SyncAllowlist", "GetDenylist"},
+		},
+		{
+			name:       "only allowlistRefs",
+			spec:       nextdnsv1alpha1.NextDNSProfileSpec{AllowlistRefs: []nextdnsv1alpha1.ListReference{{Name: "ok-list"}}},
+			objs:       []client.Object{okList},
+			wantCalls:  map[string]any{"SyncAllowlist": []nextdns.DomainEntry{{Domain: "ok.example", Active: true}}},
+			wantAbsent: []string{"SyncDenylist"},
+		},
+		{
+			name: "empty denylist and blocklists",
+			spec: nextdnsv1alpha1.NextDNSProfileSpec{Denylist: []nextdnsv1alpha1.DomainEntry{}, Privacy: oisd},
+			wantCalls: map[string]any{
+				"SyncDenylist":          []nextdns.DomainEntry{},
+				"SyncPrivacyBlocklists": []string{"oisd"},
+			},
+		},
+		{
+			name: "empty natives and allowlist",
+			spec: nextdnsv1alpha1.NextDNSProfileSpec{
+				Privacy:   &nextdnsv1alpha1.PrivacySpec{Natives: []nextdnsv1alpha1.NativeEntry{}},
+				Allowlist: []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example"}},
+			},
+			wantCalls: map[string]any{
+				"SyncPrivacyNatives": []string{},
+				"SyncAllowlist":      []nextdns.DomainEntry{{Domain: "ok.example", Active: true}},
+			},
+			wantAbsent: []string{"SyncPrivacyBlocklists"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := reconcileWithMock(t, tc.spec, tc.objs...)
+			for method, want := range tc.wantCalls {
+				calls := callsTo(mock, method)
+				require.Len(t, calls, 1, method)
+				assert.Equal(t, want, calls[0].Args[1], method)
+			}
+			for _, method := range tc.wantAbsent {
+				assert.Empty(t, callsTo(mock, method), method)
+			}
+		})
+	}
 }

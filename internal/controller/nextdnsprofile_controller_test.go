@@ -1093,7 +1093,8 @@ func TestSyncWithNextDNS_CreateNewProfile(t *testing.T) {
 			Namespace: "default",
 		},
 		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Test Profile",
+			Name:        "Test Profile",
+			TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "tlds"}},
 		},
 		Status: nextdnsv1alpha1.NextDNSProfileStatus{},
 	}

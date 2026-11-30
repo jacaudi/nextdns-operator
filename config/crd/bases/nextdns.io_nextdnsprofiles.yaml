@@ -130,9 +130,10 @@ spec:
                 type: object
               denylist:
                 description: |-
-                  Denylist specifies inline domains to block (merged with DenylistRefs)
-                  Omitting this field (and its refs or TLD list refs) leaves the remote list unchanged.
-                  Setting an empty list with no refs or TLD list refs explicitly clears the remote list.
+                  Denylist specifies inline domains to block (merged with DenylistRefs);
+                  together they form the domain piece of the remote denylist.
+                  Omitting this field and its refs leaves the remote domain entries unchanged.
+                  Setting an empty list with no refs explicitly clears them; TLD-list entries are not affected.
                 items:
                   description: DomainEntry represents a domain in allow/deny lists
                   properties:
@@ -664,10 +665,13 @@ spec:
                 type: object
               tldListRefs:
                 description: |-
-                  TLDListRefs references NextDNSTLDList resources
-                  TLDs from all referenced lists are merged
-                  Entries are sent as denylist entries (inactive ones as active: false).
-                  Referencing TLD lists makes the operator manage the whole remote denylist, as denylist and denylistRefs do.
+                  TLDListRefs references NextDNSTLDList resources.
+                  Their entries form the TLD piece of the remote denylist (inactive ones as active: false),
+                  managed separately from the domain entries: when the profile sets neither denylist nor denylistRefs,
+                  the operator keeps every remote denylist entry it did not apply (see status.appliedTLDs)
+                  and replaces only its own TLD entries.
+                  Removing every TLD list ref removes the TLD entries the operator applied.
+                  An ID in both a TLD list and the domain entries is sent once, with the TLD list's active flag.
                 items:
                   description: ListReference references a list CRD (allowlist, denylist,
                     or TLD list)
@@ -704,6 +708,14 @@ spec:
                       domains
                     type: integer
                 type: object
+              appliedTLDs:
+                description: |-
+                  AppliedTLDs lists the NextDNSTLDList entries the operator wrote to the remote denylist in its last sync.
+                  When the profile does not manage its domain entries (no denylist field and no denylistRefs),
+                  the operator replaces exactly these entries and keeps every other remote denylist entry.
+                items:
+                  type: string
+                type: array
               conditions:
                 description: Conditions represent the latest available observations
                 items:
