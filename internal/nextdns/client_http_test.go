@@ -1,0 +1,128 @@
+package nextdns
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// httpCall is one request the fake API received.
+type httpCall struct {
+	Method string
+	Path   string
+	Body   string
+}
+
+// newRecordingClient returns a Client pointed at an httptest server that
+// records every request. getBodies maps "GET <path>" to a canned JSON answer;
+// anything else answers 204.
+func newRecordingClient(t *testing.T, getBodies map[string]string) (*Client, func() []httpCall) {
+	t.Helper()
+
+	var (
+		mu    sync.Mutex
+		calls []httpCall
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+		}
+		mu.Lock()
+		calls = append(calls, httpCall{Method: r.Method, Path: r.URL.Path, Body: string(body)})
+		mu.Unlock()
+
+		if canned, ok := getBodies[r.Method+" "+r.URL.Path]; ok {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, canned)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient("k", WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	return c, func() []httpCall {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]httpCall(nil), calls...)
+	}
+}
+
+func TestClientUpdateSettings_CSAMOnly(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateSettings(t.Context(), "p1", nil, new(true)))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPatch, got[0].Method)
+	assert.Equal(t, "/profiles/p1/settings", got[0].Path)
+	assert.JSONEq(t, `{"csam":true}`, got[0].Body)
+}
+
+func TestClientUpdateSettings_NothingToSend(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateSettings(t.Context(), "p1", nil, nil))
+
+	assert.Empty(t, requests())
+}
+
+func TestClientUpdateSettings_ZeroRetentionAndLocationOmitted(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	cfg := &SettingsConfig{LogsEnabled: true, LogRetention: 0, Location: ""}
+	require.NoError(t, c.UpdateSettings(t.Context(), "p1", cfg, nil))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.JSONEq(t, `{
+		"logs":{"enabled":true,"drop":{"ip":true,"domain":true}},
+		"blockPage":{"enabled":false},
+		"performance":{"ecs":false,"cacheBoost":false,"cnameFlattening":false},
+		"web3":false,
+		"bav":false
+	}`, got[0].Body)
+}
+
+func TestClientUpdateSecurity_SendsEveryResolvedValue(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateSecurity(t.Context(), "p1", &SecurityConfig{ThreatIntelligenceFeeds: true}))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPatch, got[0].Method)
+	assert.Equal(t, "/profiles/p1/security", got[0].Path)
+	assert.JSONEq(t, `{
+		"threatIntelligenceFeeds":true,
+		"aiThreatDetection":false,
+		"googleSafeBrowsing":false,
+		"cryptojacking":false,
+		"dnsRebinding":false,
+		"nrd":false,
+		"ddns":false,
+		"parking":false
+	}`, got[0].Body)
+}
+
+func TestClientSyncRewrites_NilFieldsNoPanic(t *testing.T) {
+	c, requests := newRecordingClient(t, map[string]string{
+		"GET /profiles/p1/rewrites": `{"data":[{"id":"r1"}]}`,
+	})
+
+	require.NoError(t, c.SyncRewrites(t.Context(), "p1", nil))
+
+	got := requests()
+	require.Len(t, got, 2)
+	assert.Equal(t, httpCall{Method: http.MethodGet, Path: "/profiles/p1/rewrites"}, got[0])
+	assert.Equal(t, httpCall{Method: http.MethodDelete, Path: "/profiles/p1/rewrites/r1"}, got[1])
+}

@@ -1,33 +1,25 @@
 package nextdns
 
 import (
+	"errors"
 	"fmt"
 
-	"github.com/jacaudi/nextdns-go/nextdns"
+	"github.com/jacaudi/nextdns"
 )
 
 // IsNotFoundError returns true if the error indicates a resource was not found.
 func IsNotFoundError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return nextdns.IsNotFound(err)
+	return errors.Is(err, nextdns.ErrNotFound)
 }
 
 // IsAuthError returns true if the error indicates an authentication failure.
 func IsAuthError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return nextdns.IsAuthError(err)
+	return errors.Is(err, nextdns.ErrUnauthorized)
 }
 
 // IsDuplicateError returns true if the error indicates a duplicate resource.
 func IsDuplicateError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return nextdns.IsDuplicateError(err)
+	return errors.Is(err, nextdns.ErrDuplicate)
 }
 
 // HasErrorCode returns true if the error contains the specified error code.

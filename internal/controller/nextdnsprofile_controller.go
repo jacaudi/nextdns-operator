@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	sdknextdns "github.com/jacaudi/nextdns-go/nextdns"
+	sdknextdns "github.com/jacaudi/nextdns"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
 	"github.com/jacaudi/nextdns-operator/internal/metrics"
@@ -574,13 +574,9 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 			GoogleSafeBrowsing:      boolValue(profile.Spec.Security.GoogleSafeBrowsing, true),
 			Cryptojacking:           boolValue(profile.Spec.Security.Cryptojacking, true),
 			DNSRebinding:            boolValue(profile.Spec.Security.DNSRebinding, true),
-			IDNHomographs:           boolValue(profile.Spec.Security.IDNHomographs, true),
-			Typosquatting:           boolValue(profile.Spec.Security.Typosquatting, true),
-			DGA:                     boolValue(profile.Spec.Security.DGA, true),
 			NRD:                     boolValue(profile.Spec.Security.NRD, false),
 			DDNS:                    boolValue(profile.Spec.Security.DDNS, false),
 			Parking:                 boolValue(profile.Spec.Security.Parking, true),
-			CSAM:                    boolValue(profile.Spec.Security.CSAM, true),
 		}
 		if err := ndClient.UpdateSecurity(ctx, profileID, securityConfig); err != nil {
 			return fmt.Errorf("failed to update security settings: %w", err)
@@ -651,9 +647,10 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 	}
 
-	// Sync settings (logs, block page, performance, web3)
+	// Sync settings (logs, block page, performance, web3, csam)
+	var settingsConfig *nextdns.SettingsConfig
 	if profile.Spec.Settings != nil {
-		settingsConfig := &nextdns.SettingsConfig{
+		settingsConfig = &nextdns.SettingsConfig{
 			// Log defaults
 			LogsEnabled:   true,
 			LogClientsIPs: false,
@@ -685,7 +682,10 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 		settingsConfig.Web3 = boolValue(profile.Spec.Settings.Web3, false)
 		settingsConfig.BAV = boolValue(profile.Spec.Settings.BAV, false)
-		if err := ndClient.UpdateSettings(ctx, profileID, settingsConfig); err != nil {
+	}
+	// csam travels in the settings PATCH, but it is configured under security.
+	if csam := resolveCSAM(&profile.Spec); settingsConfig != nil || csam != nil {
+		if err := ndClient.UpdateSettings(ctx, profileID, settingsConfig, csam); err != nil {
 			return fmt.Errorf("failed to update settings: %w", err)
 		}
 	}
@@ -830,7 +830,7 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get profile: %w", err)
 	}
 	apiFingerprint := profile.Fingerprint
-	observed.Name = profile.Name
+	observed.Name = valueOr(profile.Name, "")
 
 	// Get security settings
 	security, err := ndClient.GetSecurity(ctx, profileID)
@@ -838,18 +838,16 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get security: %w", err)
 	}
 	observed.Security = &nextdnsv1alpha1.ObservedSecurity{
-		AIThreatDetection:       security.AiThreatDetection,
-		ThreatIntelligenceFeeds: security.ThreatIntelligenceFeeds,
-		GoogleSafeBrowsing:      security.GoogleSafeBrowsing,
-		Cryptojacking:           security.Cryptojacking,
-		DNSRebinding:            security.DNSRebinding,
-		IDNHomographs:           security.IdnHomographs,
-		Typosquatting:           security.Typosquatting,
-		DGA:                     security.Dga,
-		NRD:                     security.Nrd,
-		DDNS:                    security.DDNS,
-		Parking:                 security.Parking,
-		CSAM:                    security.Csam,
+		AIThreatDetection:       boolValue(security.AIThreatDetection, false),
+		ThreatIntelligenceFeeds: boolValue(security.ThreatIntelligenceFeeds, false),
+		GoogleSafeBrowsing:      boolValue(security.GoogleSafeBrowsing, false),
+		Cryptojacking:           boolValue(security.Cryptojacking, false),
+		DNSRebinding:            boolValue(security.DNSRebinding, false),
+		// IDNHomographs, Typosquatting and DGA are gone from the API; they stay false.
+		NRD:     boolValue(security.NRD, false),
+		DDNS:    boolValue(security.DDNS, false),
+		Parking: boolValue(security.Parking, false),
+		// CSAM moved to settings; it is filled in after the settings read.
 	}
 
 	// Get privacy settings
@@ -858,8 +856,8 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get privacy: %w", err)
 	}
 	observed.Privacy = &nextdnsv1alpha1.ObservedPrivacy{
-		DisguisedTrackers: privacy.DisguisedTrackers,
-		AllowAffiliate:    privacy.AllowAffiliate,
+		DisguisedTrackers: boolValue(privacy.DisguisedTrackers, false),
+		AllowAffiliate:    boolValue(privacy.AllowAffiliate, false),
 	}
 
 	// Get privacy blocklists
@@ -886,41 +884,27 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get parental control: %w", err)
 	}
 	observed.ParentalControl = &nextdnsv1alpha1.ObservedParentalControl{
-		SafeSearch:            pc.SafeSearch,
-		YouTubeRestrictedMode: pc.YoutubeRestrictedMode,
-		BlockBypass:           pc.BlockBypass,
+		SafeSearch:            boolValue(pc.SafeSearch, false),
+		YouTubeRestrictedMode: boolValue(pc.YoutubeRestrictedMode, false),
+		BlockBypass:           boolValue(pc.BlockBypass, false),
 	}
 
 	// Map recreation schedule if present
 	if pc.Recreation != nil {
 		observed.ParentalControl.Recreation = &nextdnsv1alpha1.ObservedRecreation{
-			Timezone: pc.Recreation.Timezone,
+			Timezone: valueOr(pc.Recreation.Timezone, ""),
 		}
 		if pc.Recreation.Times != nil {
 			observed.ParentalControl.Recreation.Times = &nextdnsv1alpha1.ObservedRecreationTimes{}
 			t := pc.Recreation.Times
 			rt := observed.ParentalControl.Recreation.Times
-			if t.Monday != nil {
-				rt.Monday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Monday.Start, End: t.Monday.End}
-			}
-			if t.Tuesday != nil {
-				rt.Tuesday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Tuesday.Start, End: t.Tuesday.End}
-			}
-			if t.Wednesday != nil {
-				rt.Wednesday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Wednesday.Start, End: t.Wednesday.End}
-			}
-			if t.Thursday != nil {
-				rt.Thursday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Thursday.Start, End: t.Thursday.End}
-			}
-			if t.Friday != nil {
-				rt.Friday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Friday.Start, End: t.Friday.End}
-			}
-			if t.Saturday != nil {
-				rt.Saturday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Saturday.Start, End: t.Saturday.End}
-			}
-			if t.Sunday != nil {
-				rt.Sunday = &nextdnsv1alpha1.ObservedRecreationInterval{Start: t.Sunday.Start, End: t.Sunday.End}
-			}
+			rt.Monday = observedInterval(t.Monday)
+			rt.Tuesday = observedInterval(t.Tuesday)
+			rt.Wednesday = observedInterval(t.Wednesday)
+			rt.Thursday = observedInterval(t.Thursday)
+			rt.Friday = observedInterval(t.Friday)
+			rt.Saturday = observedInterval(t.Saturday)
+			rt.Sunday = observedInterval(t.Sunday)
 		}
 	}
 
@@ -932,8 +916,8 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	for _, cat := range categories {
 		observed.ParentalControl.Categories = append(observed.ParentalControl.Categories, nextdnsv1alpha1.ObservedCategoryEntry{
 			ID:         cat.ID,
-			Active:     cat.Active,
-			Recreation: cat.Recreation,
+			Active:     boolValue(cat.Active, false),
+			Recreation: boolValue(cat.Recreation, false),
 		})
 	}
 
@@ -945,7 +929,7 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	for _, svc := range services {
 		observed.ParentalControl.Services = append(observed.ParentalControl.Services, nextdnsv1alpha1.ObservedServiceEntry{
 			ID:     svc.ID,
-			Active: svc.Active,
+			Active: boolValue(svc.Active, false),
 		})
 	}
 
@@ -957,7 +941,7 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	for _, d := range denylist {
 		observed.Denylist = append(observed.Denylist, nextdnsv1alpha1.ObservedDomainEntry{
 			Domain: d.ID,
-			Active: d.Active,
+			Active: boolValue(d.Active, false),
 		})
 	}
 
@@ -969,7 +953,7 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	for _, a := range allowlist {
 		observed.Allowlist = append(observed.Allowlist, nextdnsv1alpha1.ObservedDomainEntry{
 			Domain: a.ID,
-			Active: a.Active,
+			Active: boolValue(a.Active, false),
 		})
 	}
 
@@ -988,20 +972,22 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get settings: %w", err)
 	}
 	observed.Settings = &nextdnsv1alpha1.ObservedSettings{
-		Web3: settings.Web3,
-		BAV:  settings.BAV,
+		Web3: boolValue(settings.Web3, false),
+		BAV:  boolValue(settings.BAV, false),
 	}
+	// csam moved from security to settings in the API; the spec still keeps it under security.
+	observed.Security.CSAM = boolValue(settings.CSAM, false)
 	if settings.Logs != nil {
 		observed.Settings.Logs = &nextdnsv1alpha1.ObservedLogs{
-			Enabled:   settings.Logs.Enabled,
-			Retention: int(settings.Logs.Retention),
-			Location:  settings.Logs.Location,
+			Enabled:   boolValue(settings.Logs.Enabled, false),
+			Retention: int(valueOr(settings.Logs.Retention, 0)),
+			Location:  string(valueOr(settings.Logs.Location, "")),
 		}
 		// Invert Drop fields to user-friendly positive semantics:
 		// API Drop.IP=true means "don't log IPs" -> LogClientsIPs=false
 		if settings.Logs.Drop != nil {
-			observed.Settings.Logs.LogClientsIPs = !settings.Logs.Drop.IP
-			observed.Settings.Logs.LogDomains = !settings.Logs.Drop.Domain
+			observed.Settings.Logs.LogClientsIPs = !boolValue(settings.Logs.Drop.IP, false)
+			observed.Settings.Logs.LogDomains = !boolValue(settings.Logs.Drop.Domain, false)
 		} else {
 			// Default: log both when Drop is not set
 			observed.Settings.Logs.LogClientsIPs = true
@@ -1010,14 +996,14 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	}
 	if settings.BlockPage != nil {
 		observed.Settings.BlockPage = &nextdnsv1alpha1.ObservedBlockPage{
-			Enabled: settings.BlockPage.Enabled,
+			Enabled: boolValue(settings.BlockPage.Enabled, false),
 		}
 	}
 	if settings.Performance != nil {
 		observed.Settings.Performance = &nextdnsv1alpha1.ObservedPerformance{
-			ECS:             settings.Performance.Ecs,
-			CacheBoost:      settings.Performance.CacheBoost,
-			CNAMEFlattening: settings.Performance.CnameFlattening,
+			ECS:             boolValue(settings.Performance.ECS, false),
+			CacheBoost:      boolValue(settings.Performance.CacheBoost, false),
+			CNAMEFlattening: boolValue(settings.Performance.CNAMEFlattening, false),
 		}
 	}
 
@@ -1028,8 +1014,8 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	}
 	for _, rw := range rewrites {
 		observed.Rewrites = append(observed.Rewrites, nextdnsv1alpha1.ObservedRewriteEntry{
-			Name:    rw.Name,
-			Content: rw.Content,
+			Name:    valueOr(rw.Name, ""),
+			Content: valueOr(rw.Content, ""),
 		})
 	}
 
@@ -1177,9 +1163,9 @@ func buildProfileSetup(setup *sdknextdns.Setup, profileID string) *nextdnsv1alph
 	}
 
 	result := &nextdnsv1alpha1.ProfileSetup{
-		IPv4:        setup.Ipv4,
-		IPv6:        setup.Ipv6,
-		DNSCrypt:    setup.Dnscrypt,
+		IPv4:        setup.IPv4,
+		IPv6:        setup.IPv6,
+		DNSCrypt:    setup.DNSCrypt,
 		DoTHostname: fmt.Sprintf("%s.dns.nextdns.io", profileID),
 		DoHURL:      fmt.Sprintf("https://dns.nextdns.io/%s", profileID),
 	}
@@ -1188,7 +1174,7 @@ func buildProfileSetup(setup *sdknextdns.Setup, profileID string) *nextdnsv1alph
 		result.LinkedIP = &nextdnsv1alpha1.SetupLinkedIP{
 			Servers: setup.LinkedIP.Servers,
 			IP:      setup.LinkedIP.IP,
-			DDNS:    setup.LinkedIP.Ddns,
+			DDNS:    valueOr(setup.LinkedIP.DDNS, ""),
 		}
 	}
 
@@ -1290,6 +1276,34 @@ func (r *NextDNSProfileReconciler) reconcileConfigMap(ctx context.Context, profi
 	}
 	logger.V(1).Info("Updated ConfigMap with connection details", "configMap", configMapName)
 	return nil
+}
+
+// valueOr returns *p, or def when p is nil. SDK reads go through it so a field
+// the API leaves out never panics.
+func valueOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+// observedInterval maps an SDK recreation interval to its observed form; a nil
+// interval stays nil.
+func observedInterval(i *sdknextdns.ParentalControlRecreationInterval) *nextdnsv1alpha1.ObservedRecreationInterval {
+	if i == nil {
+		return nil
+	}
+	return &nextdnsv1alpha1.ObservedRecreationInterval{Start: valueOr(i.Start, ""), End: valueOr(i.End, "")}
+}
+
+// resolveCSAM returns the csam value to send, or nil when the spec has no
+// opinion. The API takes csam through the settings endpoint, but the CRD keeps
+// it under security.
+func resolveCSAM(spec *nextdnsv1alpha1.NextDNSProfileSpec) *bool {
+	if spec.Security == nil {
+		return nil
+	}
+	return new(boolValue(spec.Security.CSAM, true))
 }
 
 // boolValue returns the value of a bool pointer, or the default if nil
