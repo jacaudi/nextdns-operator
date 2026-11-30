@@ -249,3 +249,17 @@ func TestClientSyncDenylist_HTTP200ErrorsIsAnError(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+func TestClientSyncRewrites_NilElementSkipped(t *testing.T) {
+	c, requests := newRecordingClient(t, map[string]string{
+		"GET /profiles/p1/rewrites": `{"data":[null,{"id":"r1"}]}`,
+	})
+
+	require.NotPanics(t, func() {
+		require.NoError(t, c.SyncRewrites(t.Context(), "p1", nil))
+	})
+
+	got := requests()
+	require.Len(t, got, 2)
+	assert.Equal(t, httpCall{Method: http.MethodDelete, Path: "/profiles/p1/rewrites/r1"}, got[1])
+}

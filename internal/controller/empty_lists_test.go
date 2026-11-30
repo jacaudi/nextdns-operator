@@ -706,8 +706,30 @@ func TestSyncWithNextDNS_InvalidRecreationTimezone(t *testing.T) {
 	assert.Equal(t, metav1.ConditionFalse, synced.Status)
 	assert.Equal(t, "SyncFailed", synced.Reason)
 	assert.Contains(t, synced.Message, "Mars/Olympus")
-	assert.Empty(t, callsTo(rig.mock, "UpdateProfile"))
-	assert.Empty(t, callsTo(rig.mock, "UpdateParentalControl"))
+	assert.Empty(t, rig.mock.Calls, "no API call at all")
+}
+
+// TestSyncWithNextDNS_InvalidRecreationTimezoneNewProfile: with no profile ID
+// anywhere, a bad timezone must stop the sync before CreateProfile too.
+func TestSyncWithNextDNS_InvalidRecreationTimezoneNewProfile(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		ParentalControl: &nextdnsv1alpha1.ParentalControlSpec{Recreation: &nextdnsv1alpha1.RecreationSpec{
+			Timezone: "Mars/Olympus",
+			Times: nextdnsv1alpha1.RecreationTimes{
+				Monday: &nextdnsv1alpha1.RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+			},
+		}},
+	})
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, rig.k8s.Get(t.Context(), rig.key, p))
+	p.Status.ProfileID = ""
+	require.NoError(t, rig.k8s.Status().Update(t.Context(), p))
+	require.Empty(t, p.Spec.ProfileID)
+
+	rig.reconcile(nil)
+
+	assert.Empty(t, callsTo(rig.mock, "CreateProfile"))
+	assert.Empty(t, rig.mock.Calls, "no API call at all")
 }
 
 // TestReadFullProfile_DenylistEntryWithoutActiveIsActive: observe mode reads an
@@ -743,4 +765,46 @@ func TestReadFullProfile_DenylistEntryWithoutActiveIsActive(t *testing.T) {
 	s := buildSuggestedSpec(observed)
 	require.Len(t, s.Denylist, 1)
 	assert.Equal(t, new(true), s.Denylist[0].Active)
+}
+
+func TestSyncDenylist_NormalisesRefEntries(t *testing.T) {
+	ref := &nextdnsv1alpha1.NextDNSDenylist{
+		ObjectMeta: metav1.ObjectMeta{Name: "shared-deny", Namespace: "default"},
+		Spec:       nextdnsv1alpha1.NextDNSDenylistSpec{Domains: []nextdnsv1alpha1.DomainEntry{{Domain: "*.Ref.Example"}}},
+	}
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		DenylistRefs: []nextdnsv1alpha1.ListReference{{Name: "shared-deny"}},
+		Denylist:     []nextdnsv1alpha1.DomainEntry{{Domain: "ref.example"}},
+	}, ref)
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"ref.example"}]`, putBody(t, api, "/profiles/abc123/denylist"))
+}
+
+func TestSyncAllowlist_NormalisesRefEntries(t *testing.T) {
+	ref := &nextdnsv1alpha1.NextDNSAllowlist{
+		ObjectMeta: metav1.ObjectMeta{Name: "shared-allow", Namespace: "default"},
+		Spec:       nextdnsv1alpha1.NextDNSAllowlistSpec{Domains: []nextdnsv1alpha1.DomainEntry{{Domain: "*.Ref.Example"}}},
+	}
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		AllowlistRefs: []nextdnsv1alpha1.ListReference{{Name: "shared-allow"}},
+		Allowlist:     []nextdnsv1alpha1.DomainEntry{{Domain: "ref.example"}},
+	}, ref)
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"ref.example"}]`, putBody(t, api, "/profiles/abc123/allowlist"))
+}
+
+// TestReconcile_CountsAfterNormalisation: *.x.example and x.example are one
+// entry on the wire, so they count once.
+func TestReconcile_CountsAfterNormalisation(t *testing.T) {
+	_, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		Denylist:  []nextdnsv1alpha1.DomainEntry{{Domain: "*.x.example"}, {Domain: "x.example"}},
+		Allowlist: []nextdnsv1alpha1.DomainEntry{{Domain: "*.y.example"}, {Domain: "y.example"}},
+	})
+
+	requireSynced(t, p)
+	require.NotNil(t, p.Status.AggregatedCounts)
+	assert.Equal(t, 1, p.Status.AggregatedCounts.DenylistDomains)
+	assert.Equal(t, 1, p.Status.AggregatedCounts.AllowlistDomains)
 }
