@@ -184,3 +184,49 @@ func TestClientUpdateSecurity_OptionalTogglesPassThrough(t *testing.T) {
 		"fastFluxNetworks":false
 	}`, got[0].Body)
 }
+
+func TestClientSyncPrivacyBlocklists_EmptySendsArray(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.SyncPrivacyBlocklists(t.Context(), "p1", []string{}))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPut, got[0].Method)
+	assert.Equal(t, "/profiles/p1/privacy/blocklists", got[0].Path)
+	assert.JSONEq(t, "[]", got[0].Body)
+}
+
+func TestClientSyncPrivacyNatives_EmptySendsArray(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.SyncPrivacyNatives(t.Context(), "p1", []string{}))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPut, got[0].Method)
+	assert.Equal(t, "/profiles/p1/privacy/natives", got[0].Path)
+	assert.JSONEq(t, "[]", got[0].Body)
+}
+
+func TestClientUpdateParentalControl_NilListsNotSent(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateParentalControl(t.Context(), "p1", &ParentalControlConfig{Categories: nil, Services: nil}))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPatch, got[0].Method)
+}
+
+func TestClientUpdateParentalControl_EmptyListsSent(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateParentalControl(t.Context(), "p1", &ParentalControlConfig{Categories: []ParentalControlEntry{}}))
+
+	got := requests()
+	require.Len(t, got, 2)
+	assert.Equal(t, http.MethodPut, got[1].Method)
+	assert.Equal(t, "/profiles/p1/parentalControl/categories", got[1].Path)
+	assert.JSONEq(t, "[]", got[1].Body)
+}

@@ -509,8 +509,8 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 	}
 
 	// Sync blocked categories
-	if len(config.Categories) > 0 {
-		var categories []*nextdns.ParentalControlCategoryEntry
+	if config.Categories != nil {
+		categories := make([]*nextdns.ParentalControlCategoryEntry, 0, len(config.Categories))
 		for _, category := range config.Categories {
 			categories = append(categories, &nextdns.ParentalControlCategoryEntry{
 				ID:         category.ID,
@@ -529,8 +529,8 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 	}
 
 	// Sync blocked services
-	if len(config.Services) > 0 {
-		var services []*nextdns.ParentalControlServiceEntry
+	if config.Services != nil {
+		services := make([]*nextdns.ParentalControlServiceEntry, 0, len(config.Services))
 		for _, service := range config.Services {
 			services = append(services, &nextdns.ParentalControlServiceEntry{
 				ID:         service.ID,
@@ -555,7 +555,7 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 // SyncPrivacyBlocklists synchronizes privacy blocklists for a profile
 func (c *Client) SyncPrivacyBlocklists(ctx context.Context, profileID string, blocklists []string) error {
 	start := time.Now()
-	var privacyBlocklists []*nextdns.PrivacyBlocklist //nolint:prealloc // nil when blocklists is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
+	privacyBlocklists := make([]*nextdns.PrivacyBlocklist, 0, len(blocklists))
 	for _, blocklist := range blocklists {
 		privacyBlocklists = append(privacyBlocklists, &nextdns.PrivacyBlocklist{
 			ID: blocklist,
@@ -578,7 +578,7 @@ func (c *Client) SyncPrivacyBlocklists(ctx context.Context, profileID string, bl
 // SyncPrivacyNatives synchronizes native tracker blocking for a profile
 func (c *Client) SyncPrivacyNatives(ctx context.Context, profileID string, natives []string) error {
 	start := time.Now()
-	var privacyNatives []*nextdns.PrivacyNative //nolint:prealloc // nil when natives is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
+	privacyNatives := make([]*nextdns.PrivacyNative, 0, len(natives))
 	for _, native := range natives {
 		privacyNatives = append(privacyNatives, &nextdns.PrivacyNative{
 			ID: native,

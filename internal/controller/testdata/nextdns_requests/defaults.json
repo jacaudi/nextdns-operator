@@ -31,12 +31,12 @@
   {
     "method": "PUT",
     "path": "/profiles/abc123/privacy/blocklists",
-    "body": null
+    "body": []
   },
   {
     "method": "PUT",
     "path": "/profiles/abc123/privacy/natives",
-    "body": null
+    "body": []
   },
   {
     "method": "PATCH",
@@ -46,6 +46,16 @@
       "safeSearch": false,
       "youtubeRestrictedMode": false
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/parentalControl/categories",
+    "body": []
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/parentalControl/services",
+    "body": []
   },
   {
     "method": "PATCH",
@@ -82,6 +92,16 @@
   {
     "method": "DELETE",
     "path": "/profiles/abc123/rewrites/rw-stale"
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/denylist",
+    "body": []
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/allowlist",
+    "body": []
   },
   {
     "method": "GET",

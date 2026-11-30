@@ -133,8 +133,11 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Add finalizer if not present
 	if !controllerutil.ContainsFinalizer(profile, FinalizerName) {
 		logger.Info("Adding finalizer to NextDNSProfile")
+		// A merge patch, not Update: the typed struct omits empty lists, so a
+		// full write would erase an explicit `denylist: []`.
+		base := profile.DeepCopy()
 		controllerutil.AddFinalizer(profile, FinalizerName)
-		if err := r.Update(ctx, profile); err != nil {
+		if err := r.Patch(ctx, profile, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: time.Second}, nil
@@ -334,7 +337,7 @@ func (r *NextDNSProfileReconciler) handleDeletion(ctx context.Context, profile *
 			logger.Info("Skipping NextDNS profile deletion (profile was adopted, not created)", "profileID", profile.Status.ProfileID)
 		}
 
-		// Remove finalizer
+		// Remove finalizer. Update is safe here: the object is being deleted.
 		controllerutil.RemoveFinalizer(profile, FinalizerName)
 		if err := r.Update(ctx, profile); err != nil {
 			return ctrl.Result{}, err
@@ -634,7 +637,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 
 		// Sync blocklists
-		if len(profile.Spec.Privacy.Blocklists) > 0 {
+		if profile.Spec.Privacy.Blocklists != nil {
 			blocklists := make([]string, 0, len(profile.Spec.Privacy.Blocklists))
 			for _, bl := range profile.Spec.Privacy.Blocklists {
 				if bl.Active == nil || *bl.Active {
@@ -647,7 +650,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 
 		// Sync native tracking protection
-		if len(profile.Spec.Privacy.Natives) > 0 {
+		if profile.Spec.Privacy.Natives != nil {
 			natives := make([]string, 0, len(profile.Spec.Privacy.Natives))
 			for _, n := range profile.Spec.Privacy.Natives {
 				if n.Active == nil || *n.Active {
@@ -662,16 +665,22 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 
 	// Sync parental control settings
 	if profile.Spec.ParentalControl != nil {
-		categories := make([]nextdns.ParentalControlEntry, 0)
-		for _, c := range profile.Spec.ParentalControl.Categories {
-			if c.Active == nil || *c.Active {
-				categories = append(categories, nextdns.ParentalControlEntry{ID: c.ID, Recreation: boolValue(c.Recreation, false)})
+		// nil means "not sent"; a non-nil empty slice clears the remote list.
+		var categories, services []nextdns.ParentalControlEntry
+		if profile.Spec.ParentalControl.Categories != nil {
+			categories = make([]nextdns.ParentalControlEntry, 0, len(profile.Spec.ParentalControl.Categories))
+			for _, c := range profile.Spec.ParentalControl.Categories {
+				if c.Active == nil || *c.Active {
+					categories = append(categories, nextdns.ParentalControlEntry{ID: c.ID, Recreation: boolValue(c.Recreation, false)})
+				}
 			}
 		}
-		services := make([]nextdns.ParentalControlEntry, 0)
-		for _, s := range profile.Spec.ParentalControl.Services {
-			if s.Active == nil || *s.Active {
-				services = append(services, nextdns.ParentalControlEntry{ID: s.ID, Recreation: boolValue(s.Recreation, false)})
+		if profile.Spec.ParentalControl.Services != nil {
+			services = make([]nextdns.ParentalControlEntry, 0, len(profile.Spec.ParentalControl.Services))
+			for _, s := range profile.Spec.ParentalControl.Services {
+				if s.Active == nil || *s.Active {
+					services = append(services, nextdns.ParentalControlEntry{ID: s.ID, Recreation: boolValue(s.Recreation, false)})
+				}
 			}
 		}
 
@@ -724,7 +733,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		settingsConfig.Web3 = boolValue(profile.Spec.Settings.Web3, false)
 		settingsConfig.BAV = boolValue(profile.Spec.Settings.BAV, false)
 	}
-	// csam travels in the settings PATCH, but it is configured under security.
+	// csam is configured under settings or security (settings wins) and is sent through the settings PATCH.
 	if csam := resolveCSAM(&profile.Spec); settingsConfig != nil || csam != nil {
 		if err := ndClient.UpdateSettings(ctx, profileID, settingsConfig, csam); err != nil {
 			return fmt.Errorf("failed to update settings: %w", err)
@@ -748,15 +757,19 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 	}
 
 	// Sync denylist; TLD list entries ride along as denylist entries.
-	if denylist := denylistWithTLDs(lists.Denylist, lists.TLDs); len(denylist) > 0 {
+	if denylist := mergedListToSync(
+		denylistWithTLDs(lists.Denylist, lists.TLDs),
+		profile.Spec.Denylist != nil,
+		len(profile.Spec.DenylistRefs)+len(profile.Spec.TLDListRefs),
+	); denylist != nil {
 		if err := ndClient.SyncDenylist(ctx, profileID, denylist); err != nil {
 			return fmt.Errorf("failed to sync denylist: %w", err)
 		}
 	}
 
 	// Sync allowlist
-	if len(lists.Allowlist) > 0 {
-		if err := ndClient.SyncAllowlist(ctx, profileID, lists.Allowlist); err != nil {
+	if allowlist := mergedListToSync(lists.Allowlist, profile.Spec.Allowlist != nil, len(profile.Spec.AllowlistRefs)); allowlist != nil {
+		if err := ndClient.SyncAllowlist(ctx, profileID, allowlist); err != nil {
 			return fmt.Errorf("failed to sync allowlist: %w", err)
 		}
 	}
@@ -1363,8 +1376,8 @@ func observedInterval(i *sdknextdns.ParentalControlRecreationInterval) *nextdnsv
 }
 
 // resolveCSAM returns the csam value to send, or nil when the spec has no
-// opinion. The API takes csam through the settings endpoint, but the CRD keeps
-// it under security.
+// opinion. csam is configured under settings or security (settings wins) and is
+// sent through the settings PATCH.
 func resolveCSAM(spec *nextdnsv1alpha1.NextDNSProfileSpec) *bool {
 	if spec.Settings != nil && spec.Settings.CSAM != nil {
 		return new(*spec.Settings.CSAM)
