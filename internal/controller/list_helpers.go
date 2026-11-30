@@ -82,15 +82,12 @@ func countActiveTLDs(tlds []nextdnsv1alpha1.TLDEntry) int {
 	return count
 }
 
-// denylistWithTLDs merges TLD entries into the denylist. NextDNS stores TLD
-// blocks in the denylist; the separate /security/tlds endpoint is deprecated,
-// and a denylist PUT would overwrite anything written through it. Order is first occurrence across
-// denylist then tlds; a repeated Domain collapses into its first position and
-// is active if any occurrence is. The result is never nil.
-func denylistWithTLDs(denylist, tlds []nextdns.DomainEntry) []nextdns.DomainEntry {
-	out := make([]nextdns.DomainEntry, 0, len(denylist)+len(tlds))
-	pos := make(map[string]int, len(denylist)+len(tlds))
-	for _, e := range slices.Concat(denylist, tlds) {
+// dedupeEntries collapses a repeated Domain into its first position, active if
+// any occurrence is.
+func dedupeEntries(entries []nextdns.DomainEntry) []nextdns.DomainEntry {
+	out := make([]nextdns.DomainEntry, 0, len(entries))
+	pos := make(map[string]int, len(entries))
+	for _, e := range entries {
 		if i, ok := pos[e.Domain]; ok {
 			out[i].Active = out[i].Active || e.Active
 			continue
@@ -99,6 +96,48 @@ func denylistWithTLDs(denylist, tlds []nextdns.DomainEntry) []nextdns.DomainEntr
 		out = append(out, e)
 	}
 	return out
+}
+
+// denylistWithTLDs builds the remote denylist from its two pieces. NextDNS
+// stores TLD blocks in the denylist; the separate /security/tlds endpoint is
+// deprecated, and a denylist PUT would overwrite anything written through it.
+// Within each piece a repeated ID collapses into its first position, active if
+// any occurrence is. A domain-piece entry whose ID is also in the TLD piece is
+// dropped: the TLD list wins. The result is the domain piece, then the TLD
+// piece, and is never nil.
+func denylistWithTLDs(domain, tlds []nextdns.DomainEntry) []nextdns.DomainEntry {
+	tlds = dedupeEntries(tlds)
+	isTLD := make(map[string]bool, len(tlds))
+	for _, e := range tlds {
+		isTLD[e.Domain] = true
+	}
+	domain = slices.DeleteFunc(dedupeEntries(domain), func(e nextdns.DomainEntry) bool { return isTLD[e.Domain] })
+	return append(domain, tlds...) // domain is a fresh non-nil slice from dedupeEntries
+}
+
+// remoteDomainPiece returns the remote denylist entries that are not TLD
+// entries: those whose ID is neither in applied (what the operator wrote last
+// time) nor in tlds (what it writes now), in remote order. Never nil.
+func remoteDomainPiece(remote []nextdns.DomainEntry, applied []string, tlds []nextdns.DomainEntry) []nextdns.DomainEntry {
+	out := make([]nextdns.DomainEntry, 0, len(remote))
+	for _, e := range remote {
+		if slices.Contains(applied, e.Domain) || slices.ContainsFunc(tlds, func(t nextdns.DomainEntry) bool { return t.Domain == e.Domain }) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// tldIDs returns the IDs of tlds in order, without repeats. Nil for none.
+func tldIDs(tlds []nextdns.DomainEntry) []string {
+	var ids []string
+	for _, e := range tlds {
+		if !slices.Contains(ids, e.Domain) {
+			ids = append(ids, e.Domain)
+		}
+	}
+	return ids
 }
 
 // setDeletionBlockedCondition sets the DeletionBlocked condition on a list resource.

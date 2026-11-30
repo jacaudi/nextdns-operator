@@ -22,9 +22,9 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `profileID` | string | No | | Existing NextDNS profile ID to adopt. If unset, a new profile is created |
 | `allowlistRefs` | ListReference[] | No | | References to NextDNSAllowlist resources |
 | `denylistRefs` | ListReference[] | No | | References to NextDNSDenylist resources |
-| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Entries are sent as denylist entries (inactive ones as `active: false`). Referencing TLD lists makes the operator manage the whole remote denylist: entries added outside the operator are removed, as with `denylist`/`denylistRefs` |
+| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag |
 | `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs). An empty list with no `allowlistRefs` clears the remote allowlist; an absent field leaves it unchanged |
-| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs). An empty list with no `denylistRefs` and no `tldListRefs` clears the remote denylist; an absent field leaves it unchanged. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` |
+| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` |
 | `security` | SecuritySpec | No | | Threat protection settings (see below) |
 | `privacy` | PrivacySpec | No | | Tracker and ad blocking settings (see below) |
 | `parentalControl` | ParentalControlSpec | No | | Content filtering settings (see below) |
@@ -143,6 +143,7 @@ At least one day must be set under `times`.
 | `aggregatedCounts.allowlistDomains` | int | Total allowlisted domains from all sources |
 | `aggregatedCounts.denylistDomains` | int | Total denylisted domains from all sources |
 | `aggregatedCounts.blockedTLDs` | int | Total blocked TLDs from all sources |
+| `appliedTLDs` | []string | The `NextDNSTLDList` entries the operator wrote to the remote denylist in its last sync. When the profile does not manage its domain entries, the operator replaces exactly these and keeps every other remote denylist entry |
 | `referencedResources.allowlists` | []ReferencedResourceStatus | Status of each referenced allowlist |
 | `referencedResources.denylists` | []ReferencedResourceStatus | Status of each referenced denylist |
 | `referencedResources.tldLists` | []ReferencedResourceStatus | Status of each referenced TLD list |

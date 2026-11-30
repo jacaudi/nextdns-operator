@@ -1,0 +1,31 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123",
+    "body": {
+      "name": "Baseline Profile"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/profiles/abc123/denylist",
+    "body": [
+      {
+        "active": true,
+        "id": "ads.example"
+      },
+      {
+        "active": true,
+        "id": "tk"
+      },
+      {
+        "active": true,
+        "id": "xyz"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/setup"
+  }
+]

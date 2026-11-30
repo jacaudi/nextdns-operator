@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -210,6 +211,10 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Mark references as resolved
 	r.setCondition(profile, ConditionTypeReferencesResolved, metav1.ConditionTrue, "AllResolved", "All referenced lists found and valid")
 
+	// syncWithNextDNS rewrites status.appliedTLDs, so the change check below
+	// needs the value from before it ran (statusBefore is taken after).
+	appliedBefore := slices.Clone(profile.Status.AppliedTLDs)
+
 	// Sync with NextDNS API
 	if err := r.syncWithNextDNS(ctx, profile, apiKey, resolvedLists); err != nil {
 		logger.Error(err, "Failed to sync with NextDNS")
@@ -263,6 +268,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 	// Check if status actually changed (compare without LastSyncTime)
 	statusChanged := !apiequality.Semantic.DeepEqual(statusBefore.AggregatedCounts, profile.Status.AggregatedCounts) ||
+		!slices.Equal(appliedBefore, profile.Status.AppliedTLDs) ||
 		!apiequality.Semantic.DeepEqual(statusBefore.ReferencedResources, profile.Status.ReferencedResources) ||
 		!apiequality.Semantic.DeepEqual(statusBefore.Conditions, profile.Status.Conditions) ||
 		!apiequality.Semantic.DeepEqual(statusBefore.Setup, profile.Status.Setup) ||
@@ -756,14 +762,35 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 	}
 
-	// Sync denylist; TLD list entries ride along as denylist entries.
-	if denylist := mergedListToSync(
-		denylistWithTLDs(lists.Denylist, lists.TLDs),
-		profile.Spec.Denylist != nil,
-		len(profile.Spec.DenylistRefs)+len(profile.Spec.TLDListRefs),
-	); denylist != nil {
-		if err := ndClient.SyncDenylist(ctx, profileID, denylist); err != nil {
+	// Sync denylist: a domain piece (denylist + denylistRefs) and a TLD piece
+	// (tldListRefs), each managed on its own. An unmanaged domain piece is read
+	// back so the PUT keeps it.
+	domainReplace := len(lists.Denylist) > 0 || (profile.Spec.Denylist != nil && len(profile.Spec.DenylistRefs) == 0)
+	tldManaged := len(profile.Spec.TLDListRefs) > 0 || len(profile.Status.AppliedTLDs) > 0
+	if domainReplace || tldManaged {
+		domainPiece := lists.Denylist
+		if !domainReplace {
+			remote, err := ndClient.GetDenylist(ctx, profileID)
+			if err != nil {
+				return fmt.Errorf("failed to read denylist: %w", err)
+			}
+			entries := make([]nextdns.DomainEntry, 0, len(remote))
+			for _, e := range remote {
+				entries = append(entries, nextdns.DomainEntry{Domain: e.ID, Active: boolValue(e.Active, false)})
+			}
+			domainPiece = remoteDomainPiece(entries, profile.Status.AppliedTLDs, lists.TLDs)
+		}
+		var tldPiece []nextdns.DomainEntry
+		if tldManaged {
+			tldPiece = lists.TLDs
+		}
+		if err := ndClient.SyncDenylist(ctx, profileID, denylistWithTLDs(domainPiece, tldPiece)); err != nil {
 			return fmt.Errorf("failed to sync denylist: %w", err)
+		}
+		if tldManaged {
+			profile.Status.AppliedTLDs = tldIDs(lists.TLDs)
+		} else {
+			profile.Status.AppliedTLDs = nil
 		}
 	}
 
