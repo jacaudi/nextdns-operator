@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jacaudi/nextdns-go/nextdns"
+	"github.com/jacaudi/nextdns"
 	"github.com/jacaudi/nextdns-operator/internal/metrics"
 )
 
@@ -28,29 +28,16 @@ func WithBaseURL(baseURL string) Option {
 
 // NewClient creates a new NextDNS API client
 func NewClient(apiKey string, opts ...Option) (*Client, error) {
-	sdkOpts := make([]nextdns.ClientOption, 0, 1+len(opts))
-	sdkOpts = append(sdkOpts, nextdns.WithAPIKey(nextdns.Secret(apiKey)))
+	sdkOpts := make([]nextdns.ClientOption, 0, len(opts))
 	for _, o := range opts {
 		sdkOpts = append(sdkOpts, o.sdk)
 	}
-	client, err := nextdns.New(sdkOpts...)
+	client, err := nextdns.New(nextdns.Secret(apiKey), sdkOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create NextDNS client: %w", err)
 	}
 
 	return &Client{client: client}, nil
-}
-
-// ProfileConfig represents the configuration for a NextDNS profile
-type ProfileConfig struct {
-	Name            string
-	Security        *SecurityConfig
-	Privacy         *PrivacyConfig
-	ParentalControl *ParentalControlConfig
-	Denylist        []string
-	Allowlist       []string
-	BlockedTLDs     []string
-	Settings        *SettingsConfig
 }
 
 // SecurityConfig represents security settings
@@ -60,19 +47,13 @@ type SecurityConfig struct {
 	GoogleSafeBrowsing      bool
 	Cryptojacking           bool
 	DNSRebinding            bool
-	IDNHomographs           bool
-	Typosquatting           bool
-	DGA                     bool
 	NRD                     bool
 	DDNS                    bool
 	Parking                 bool
-	CSAM                    bool
 }
 
 // PrivacyConfig represents privacy settings
 type PrivacyConfig struct {
-	Blocklists        []string
-	Natives           []string
 	DisguisedTrackers bool
 	AllowAffiliate    bool
 }
@@ -114,11 +95,20 @@ type RewriteEntry struct {
 	Content string
 }
 
+// valueOr returns *p, or def when p is nil. The SDK returns pointers for
+// fields the API may omit, so every read goes through it.
+func valueOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
 // CreateProfile creates a new NextDNS profile and returns the profile ID
 func (c *Client) CreateProfile(ctx context.Context, name string) (string, error) {
 	start := time.Now()
 	request := &nextdns.CreateProfileRequest{
-		Name: name,
+		Name: new(name),
 	}
 
 	profileID, err := c.client.Profiles.Create(ctx, request)
@@ -155,7 +145,7 @@ func (c *Client) UpdateProfile(ctx context.Context, profileID, name string) erro
 	request := &nextdns.UpdateProfileRequest{
 		ProfileID: profileID,
 		Profile: &nextdns.Profile{
-			Name: name,
+			Name: new(name),
 		},
 	}
 
@@ -196,18 +186,14 @@ func (c *Client) UpdateSecurity(ctx context.Context, profileID string, config *S
 	request := &nextdns.UpdateSecurityRequest{
 		ProfileID: profileID,
 		Security: &nextdns.Security{
-			ThreatIntelligenceFeeds: config.ThreatIntelligenceFeeds,
-			AiThreatDetection:       config.AIThreatDetection,
-			GoogleSafeBrowsing:      config.GoogleSafeBrowsing,
-			Cryptojacking:           config.Cryptojacking,
-			DNSRebinding:            config.DNSRebinding,
-			IdnHomographs:           config.IDNHomographs,
-			Typosquatting:           config.Typosquatting,
-			Dga:                     config.DGA,
-			Nrd:                     config.NRD,
-			DDNS:                    config.DDNS,
-			Parking:                 config.Parking,
-			Csam:                    config.CSAM,
+			ThreatIntelligenceFeeds: new(config.ThreatIntelligenceFeeds),
+			AIThreatDetection:       new(config.AIThreatDetection),
+			GoogleSafeBrowsing:      new(config.GoogleSafeBrowsing),
+			Cryptojacking:           new(config.Cryptojacking),
+			DNSRebinding:            new(config.DNSRebinding),
+			NRD:                     new(config.NRD),
+			DDNS:                    new(config.DDNS),
+			Parking:                 new(config.Parking),
 		},
 	}
 
@@ -231,8 +217,8 @@ func (c *Client) UpdatePrivacy(ctx context.Context, profileID string, config *Pr
 	request := &nextdns.UpdatePrivacyRequest{
 		ProfileID: profileID,
 		Privacy: &nextdns.Privacy{
-			DisguisedTrackers: config.DisguisedTrackers,
-			AllowAffiliate:    config.AllowAffiliate,
+			DisguisedTrackers: new(config.DisguisedTrackers),
+			AllowAffiliate:    new(config.AllowAffiliate),
 		},
 	}
 
@@ -270,13 +256,13 @@ func (c *Client) SyncRewrites(ctx context.Context, profileID string, entries []R
 	// Find entries to delete (in current but not in desired)
 	currentSet := make(map[rewriteKey]bool, len(current))
 	for _, rw := range current {
-		key := rewriteKey{rw.Name, rw.Content}
+		key := rewriteKey{valueOr(rw.Name, ""), valueOr(rw.Content, "")}
 		currentSet[key] = true
 		if !desired[key] {
 			deleteReq := &nextdns.DeleteRewritesRequest{ProfileID: profileID, ID: rw.ID}
 			if err := c.client.Rewrites.Delete(ctx, deleteReq); err != nil {
 				metrics.RecordAPIRequest("SyncRewrites", time.Since(start).Seconds(), false)
-				return fmt.Errorf("failed to delete rewrite %s: %w", rw.Name, err)
+				return fmt.Errorf("failed to delete rewrite %s: %w", valueOr(rw.Name, ""), err)
 			}
 		}
 	}
@@ -287,7 +273,7 @@ func (c *Client) SyncRewrites(ctx context.Context, profileID string, entries []R
 		if !currentSet[key] {
 			createReq := &nextdns.CreateRewritesRequest{
 				ProfileID: profileID,
-				Rewrites:  &nextdns.Rewrites{Name: e.Name, Content: e.Content},
+				Rewrites:  &nextdns.Rewrite{Name: new(e.Name), Content: new(e.Content)},
 			}
 			if _, err := c.client.Rewrites.Create(ctx, createReq); err != nil {
 				metrics.RecordAPIRequest("SyncRewrites", time.Since(start).Seconds(), false)
@@ -301,7 +287,7 @@ func (c *Client) SyncRewrites(ctx context.Context, profileID string, entries []R
 }
 
 // GetRewrites retrieves the current rewrites for a profile
-func (c *Client) GetRewrites(ctx context.Context, profileID string) ([]*nextdns.Rewrites, error) {
+func (c *Client) GetRewrites(ctx context.Context, profileID string) ([]*nextdns.Rewrite, error) {
 	start := time.Now()
 	request := &nextdns.ListRewritesRequest{
 		ProfileID: profileID,
@@ -322,11 +308,11 @@ func (c *Client) SyncDenylist(ctx context.Context, profileID string, entries []D
 	start := time.Now()
 
 	// Build the desired denylist
-	denylist := make([]*nextdns.Denylist, 0, len(entries))
+	denylist := make([]*nextdns.DenylistEntry, 0, len(entries))
 	for _, entry := range entries {
-		denylist = append(denylist, &nextdns.Denylist{
+		denylist = append(denylist, &nextdns.DenylistEntry{
 			ID:     entry.Domain,
-			Active: entry.Active,
+			Active: new(entry.Active),
 		})
 	}
 
@@ -349,11 +335,11 @@ func (c *Client) SyncAllowlist(ctx context.Context, profileID string, entries []
 	start := time.Now()
 
 	// Build the desired allowlist
-	allowlist := make([]*nextdns.Allowlist, 0, len(entries))
+	allowlist := make([]*nextdns.AllowlistEntry, 0, len(entries))
 	for _, entry := range entries {
-		allowlist = append(allowlist, &nextdns.Allowlist{
+		allowlist = append(allowlist, &nextdns.AllowlistEntry{
 			ID:     entry.Domain,
-			Active: entry.Active,
+			Active: new(entry.Active),
 		})
 	}
 
@@ -371,184 +357,44 @@ func (c *Client) SyncAllowlist(ctx context.Context, profileID string, entries []
 	return nil
 }
 
-// AddAllowlistEntry adds a single entry to the allowlist.
-func (c *Client) AddAllowlistEntry(ctx context.Context, profileID string, domain string, active bool) error {
-	start := time.Now()
-
-	request := &nextdns.AddAllowlistRequest{
-		ProfileID: profileID,
-		ID:        domain,
-		Active:    &active,
-	}
-
-	err := c.client.Allowlist.Add(ctx, request)
-	metrics.RecordAPIRequest("AddAllowlistEntry", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to add allowlist entry %s: %w", domain, err)
-	}
-
-	return nil
-}
-
-// DeleteAllowlistEntry removes a single entry from the allowlist.
-func (c *Client) DeleteAllowlistEntry(ctx context.Context, profileID string, domain string) error {
-	start := time.Now()
-
-	request := &nextdns.DeleteAllowlistRequest{
-		ProfileID: profileID,
-		ID:        domain,
-	}
-
-	err := c.client.Allowlist.Delete(ctx, request)
-	metrics.RecordAPIRequest("DeleteAllowlistEntry", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete allowlist entry %s: %w", domain, err)
-	}
-
-	return nil
-}
-
-// AddDenylistEntry adds a single entry to the denylist.
-func (c *Client) AddDenylistEntry(ctx context.Context, profileID string, domain string, active bool) error {
-	start := time.Now()
-
-	request := &nextdns.AddDenylistRequest{
-		ProfileID: profileID,
-		ID:        domain,
-		Active:    &active,
-	}
-
-	err := c.client.Denylist.Add(ctx, request)
-	metrics.RecordAPIRequest("AddDenylistEntry", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to add denylist entry %s: %w", domain, err)
-	}
-
-	return nil
-}
-
-// DeleteDenylistEntry removes a single entry from the denylist.
-func (c *Client) DeleteDenylistEntry(ctx context.Context, profileID string, domain string) error {
-	start := time.Now()
-
-	request := &nextdns.DeleteDenylistRequest{
-		ProfileID: profileID,
-		ID:        domain,
-	}
-
-	err := c.client.Denylist.Delete(ctx, request)
-	metrics.RecordAPIRequest("DeleteDenylistEntry", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete denylist entry %s: %w", domain, err)
-	}
-
-	return nil
-}
-
-// AddSecurityTLD adds a single TLD to the blocked list.
-func (c *Client) AddSecurityTLD(ctx context.Context, profileID string, tld string) error {
-	start := time.Now()
-
-	request := &nextdns.AddSecurityTldsRequest{
-		ProfileID: profileID,
-		ID:        tld,
-	}
-
-	err := c.client.SecurityTlds.Add(ctx, request)
-	metrics.RecordAPIRequest("AddSecurityTLD", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to add security TLD %s: %w", tld, err)
-	}
-
-	return nil
-}
-
-// DeleteSecurityTLD removes a single TLD from the blocked list.
-func (c *Client) DeleteSecurityTLD(ctx context.Context, profileID string, tld string) error {
-	start := time.Now()
-
-	request := &nextdns.DeleteSecurityTldsRequest{
-		ProfileID: profileID,
-		TldID:     tld,
-	}
-
-	err := c.client.SecurityTlds.Delete(ctx, request)
-	metrics.RecordAPIRequest("DeleteSecurityTLD", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete security TLD %s: %w", tld, err)
-	}
-
-	return nil
-}
-
-// AddPrivacyNative adds a single native tracker protection.
-func (c *Client) AddPrivacyNative(ctx context.Context, profileID string, nativeID string) error {
-	start := time.Now()
-
-	request := &nextdns.AddPrivacyNativesRequest{
-		ProfileID: profileID,
-		ID:        nativeID,
-	}
-
-	err := c.client.PrivacyNatives.Add(ctx, request)
-	metrics.RecordAPIRequest("AddPrivacyNative", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to add privacy native %s: %w", nativeID, err)
-	}
-
-	return nil
-}
-
-// DeletePrivacyNative removes a single native tracker protection.
-func (c *Client) DeletePrivacyNative(ctx context.Context, profileID string, nativeID string) error {
-	start := time.Now()
-
-	request := &nextdns.DeletePrivacyNativesRequest{
-		ProfileID: profileID,
-		NativeID:  nativeID,
-	}
-
-	err := c.client.PrivacyNatives.Delete(ctx, request)
-	metrics.RecordAPIRequest("DeletePrivacyNative", time.Since(start).Seconds(), err == nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete privacy native %s: %w", nativeID, err)
-	}
-
-	return nil
-}
-
-// UpdateSettings updates general settings for a profile
-func (c *Client) UpdateSettings(ctx context.Context, profileID string, config *SettingsConfig) error {
-	if config == nil {
+// UpdateSettings updates general settings for a profile in one PATCH.
+// A nil config sends no logs, block page, performance, web3 or bav; a nil csam
+// sends no csam. With both nil no request is made.
+func (c *Client) UpdateSettings(ctx context.Context, profileID string, config *SettingsConfig, csam *bool) error {
+	if config == nil && csam == nil {
 		return nil
 	}
 
 	start := time.Now()
 
-	// Build the full settings object for a single PATCH call.
-	// Note: LogClientsIPs and LogDomains use positive logic in the operator spec
-	// (true = log them), but the NextDNS API uses inverted logic via the Drop struct
-	// (true = don't log them). We invert here at the client boundary.
-	settings := &nextdns.Settings{
-		Logs: &nextdns.SettingsLogs{
-			Enabled:   config.LogsEnabled,
-			Retention: nextdns.LogRetention(config.LogRetention),
-			Location:  config.Location,
+	settings := &nextdns.Settings{CSAM: csam}
+	if config != nil {
+		// Note: LogClientsIPs and LogDomains use positive logic in the operator spec
+		// (true = log them), but the NextDNS API uses inverted logic via the Drop struct
+		// (true = don't log them). We invert here at the client boundary.
+		logs := &nextdns.SettingsLogs{
+			Enabled: new(config.LogsEnabled),
 			Drop: &nextdns.SettingsLogsDrop{
-				IP:     !config.LogClientsIPs,
-				Domain: !config.LogDomains,
+				IP:     new(!config.LogClientsIPs),
+				Domain: new(!config.LogDomains),
 			},
-		},
-		BlockPage: &nextdns.SettingsBlockPage{
-			Enabled: config.BlockPageEnable,
-		},
-		Performance: &nextdns.SettingsPerformance{
-			Ecs:             config.Ecs,
-			CacheBoost:      config.CacheBoost,
-			CnameFlattening: config.CnameFlattening,
-		},
-		Web3: config.Web3,
-		BAV:  config.BAV,
+		}
+		// 0 and "" mean "not set": leave them out so the API keeps its value.
+		if config.LogRetention != 0 {
+			logs.Retention = new(nextdns.LogRetention(config.LogRetention))
+		}
+		if config.Location != "" {
+			logs.Location = new(nextdns.LogLocation(config.Location))
+		}
+		settings.Logs = logs
+		settings.BlockPage = &nextdns.SettingsBlockPage{Enabled: new(config.BlockPageEnable)}
+		settings.Performance = &nextdns.SettingsPerformance{
+			ECS:             new(config.Ecs),
+			CacheBoost:      new(config.CacheBoost),
+			CNAMEFlattening: new(config.CnameFlattening),
+		}
+		settings.Web3 = new(config.Web3)
+		settings.BAV = new(config.BAV)
 	}
 
 	request := &nextdns.UpdateSettingsRequest{
@@ -570,19 +416,19 @@ func (c *Client) SyncSecurityTLDs(ctx context.Context, profileID string, tlds []
 	start := time.Now()
 
 	// Build the desired TLD list
-	securityTlds := make([]*nextdns.SecurityTlds, 0, len(tlds))
+	securityTLDs := make([]*nextdns.SecurityTLD, 0, len(tlds))
 	for _, tld := range tlds {
-		securityTlds = append(securityTlds, &nextdns.SecurityTlds{
+		securityTLDs = append(securityTLDs, &nextdns.SecurityTLD{
 			ID: tld,
 		})
 	}
 
 	// Create/update the TLD list (PUT replaces the entire list)
-	createRequest := &nextdns.CreateSecurityTldsRequest{
+	createRequest := &nextdns.CreateSecurityTLDsRequest{
 		ProfileID:    profileID,
-		SecurityTlds: securityTlds,
+		SecurityTLDs: securityTLDs,
 	}
-	if err := c.client.SecurityTlds.Create(ctx, createRequest); err != nil {
+	if err := c.client.SecurityTLDs.Create(ctx, createRequest); err != nil {
 		metrics.RecordAPIRequest("SyncSecurityTLDs", time.Since(start).Seconds(), false)
 		return fmt.Errorf("failed to sync security TLDs: %w", err)
 	}
@@ -601,9 +447,9 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 	request := &nextdns.UpdateParentalControlRequest{
 		ProfileID: profileID,
 		ParentalControl: &nextdns.ParentalControl{
-			SafeSearch:            config.SafeSearch,
-			YoutubeRestrictedMode: config.YouTubeRestrictedMode,
-			BlockBypass:           config.BlockBypass,
+			SafeSearch:            new(config.SafeSearch),
+			YoutubeRestrictedMode: new(config.YouTubeRestrictedMode),
+			BlockBypass:           new(config.BlockBypass),
 		},
 	}
 
@@ -615,11 +461,13 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 
 	// Sync blocked categories
 	if len(config.Categories) > 0 {
-		var categories []*nextdns.ParentalControlCategories
+		var categories []*nextdns.ParentalControlCategoryEntry
 		for _, category := range config.Categories {
-			categories = append(categories, &nextdns.ParentalControlCategories{
-				ID:     category,
-				Active: true,
+			// Recreation is sent as an explicit false, matching the body sent before the SDK move.
+			categories = append(categories, &nextdns.ParentalControlCategoryEntry{
+				ID:         category,
+				Active:     new(true),
+				Recreation: new(false),
 			})
 		}
 		catRequest := &nextdns.CreateParentalControlCategoriesRequest{
@@ -634,11 +482,12 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 
 	// Sync blocked services
 	if len(config.Services) > 0 {
-		var services []*nextdns.ParentalControlServices
+		var services []*nextdns.ParentalControlServiceEntry
 		for _, service := range config.Services {
-			services = append(services, &nextdns.ParentalControlServices{
-				ID:     service,
-				Active: true,
+			services = append(services, &nextdns.ParentalControlServiceEntry{
+				ID:         service,
+				Active:     new(true),
+				Recreation: new(false),
 			})
 		}
 		svcRequest := &nextdns.CreateParentalControlServicesRequest{
@@ -658,9 +507,9 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 // SyncPrivacyBlocklists synchronizes privacy blocklists for a profile
 func (c *Client) SyncPrivacyBlocklists(ctx context.Context, profileID string, blocklists []string) error {
 	start := time.Now()
-	var privacyBlocklists []*nextdns.PrivacyBlocklists //nolint:prealloc // nil when blocklists is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
+	var privacyBlocklists []*nextdns.PrivacyBlocklist //nolint:prealloc // nil when blocklists is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
 	for _, blocklist := range blocklists {
-		privacyBlocklists = append(privacyBlocklists, &nextdns.PrivacyBlocklists{
+		privacyBlocklists = append(privacyBlocklists, &nextdns.PrivacyBlocklist{
 			ID: blocklist,
 		})
 	}
@@ -681,9 +530,9 @@ func (c *Client) SyncPrivacyBlocklists(ctx context.Context, profileID string, bl
 // SyncPrivacyNatives synchronizes native tracker blocking for a profile
 func (c *Client) SyncPrivacyNatives(ctx context.Context, profileID string, natives []string) error {
 	start := time.Now()
-	var privacyNatives []*nextdns.PrivacyNatives //nolint:prealloc // nil when natives is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
+	var privacyNatives []*nextdns.PrivacyNative //nolint:prealloc // nil when natives is empty (all inactive) so the PUT body stays JSON null; make() would change it to []
 	for _, native := range natives {
-		privacyNatives = append(privacyNatives, &nextdns.PrivacyNatives{
+		privacyNatives = append(privacyNatives, &nextdns.PrivacyNative{
 			ID: native,
 		})
 	}
@@ -702,7 +551,7 @@ func (c *Client) SyncPrivacyNatives(ctx context.Context, profileID string, nativ
 }
 
 // GetDenylist retrieves the current denylist for a profile
-func (c *Client) GetDenylist(ctx context.Context, profileID string) ([]*nextdns.Denylist, error) {
+func (c *Client) GetDenylist(ctx context.Context, profileID string) ([]*nextdns.DenylistEntry, error) {
 	start := time.Now()
 	request := &nextdns.ListDenylistRequest{
 		ProfileID: profileID,
@@ -719,7 +568,7 @@ func (c *Client) GetDenylist(ctx context.Context, profileID string) ([]*nextdns.
 }
 
 // GetAllowlist retrieves the current allowlist for a profile
-func (c *Client) GetAllowlist(ctx context.Context, profileID string) ([]*nextdns.Allowlist, error) {
+func (c *Client) GetAllowlist(ctx context.Context, profileID string) ([]*nextdns.AllowlistEntry, error) {
 	start := time.Now()
 	request := &nextdns.ListAllowlistRequest{
 		ProfileID: profileID,
@@ -736,13 +585,13 @@ func (c *Client) GetAllowlist(ctx context.Context, profileID string) ([]*nextdns
 }
 
 // GetSecurityTLDs retrieves the current blocked TLDs for a profile
-func (c *Client) GetSecurityTLDs(ctx context.Context, profileID string) ([]*nextdns.SecurityTlds, error) {
+func (c *Client) GetSecurityTLDs(ctx context.Context, profileID string) ([]*nextdns.SecurityTLD, error) {
 	start := time.Now()
-	request := &nextdns.ListSecurityTldsRequest{
+	request := &nextdns.ListSecurityTLDsRequest{
 		ProfileID: profileID,
 	}
 
-	list, err := c.client.SecurityTlds.List(ctx, request)
+	list, err := c.client.SecurityTLDs.List(ctx, request)
 	metrics.RecordAPIRequest("GetSecurityTLDs", time.Since(start).Seconds(), err == nil)
 
 	if err != nil {
@@ -838,7 +687,7 @@ func (c *Client) GetSettings(ctx context.Context, profileID string) (*nextdns.Se
 }
 
 // GetPrivacyBlocklists retrieves the current privacy blocklists for a profile
-func (c *Client) GetPrivacyBlocklists(ctx context.Context, profileID string) ([]*nextdns.PrivacyBlocklists, error) {
+func (c *Client) GetPrivacyBlocklists(ctx context.Context, profileID string) ([]*nextdns.PrivacyBlocklist, error) {
 	start := time.Now()
 	request := &nextdns.ListPrivacyBlocklistsRequest{
 		ProfileID: profileID,
@@ -855,7 +704,7 @@ func (c *Client) GetPrivacyBlocklists(ctx context.Context, profileID string) ([]
 }
 
 // GetPrivacyNatives retrieves the current privacy natives for a profile
-func (c *Client) GetPrivacyNatives(ctx context.Context, profileID string) ([]*nextdns.PrivacyNatives, error) {
+func (c *Client) GetPrivacyNatives(ctx context.Context, profileID string) ([]*nextdns.PrivacyNative, error) {
 	start := time.Now()
 	request := &nextdns.ListPrivacyNativesRequest{
 		ProfileID: profileID,
@@ -872,7 +721,7 @@ func (c *Client) GetPrivacyNatives(ctx context.Context, profileID string) ([]*ne
 }
 
 // GetParentalControlCategories retrieves the current parental control categories for a profile
-func (c *Client) GetParentalControlCategories(ctx context.Context, profileID string) ([]*nextdns.ParentalControlCategories, error) {
+func (c *Client) GetParentalControlCategories(ctx context.Context, profileID string) ([]*nextdns.ParentalControlCategoryEntry, error) {
 	start := time.Now()
 	request := &nextdns.ListParentalControlCategoriesRequest{
 		ProfileID: profileID,
@@ -889,7 +738,7 @@ func (c *Client) GetParentalControlCategories(ctx context.Context, profileID str
 }
 
 // GetParentalControlServices retrieves the current parental control services for a profile
-func (c *Client) GetParentalControlServices(ctx context.Context, profileID string) ([]*nextdns.ParentalControlServices, error) {
+func (c *Client) GetParentalControlServices(ctx context.Context, profileID string) ([]*nextdns.ParentalControlServiceEntry, error) {
 	start := time.Now()
 	request := &nextdns.ListParentalControlServicesRequest{
 		ProfileID: profileID,

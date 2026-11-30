@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	sdknextdns "github.com/jacaudi/nextdns-go/nextdns"
+	sdknextdns "github.com/jacaudi/nextdns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -1811,6 +1811,7 @@ type mockNextDNSClient struct {
 	privacyConfig         *nextdns.PrivacyConfig
 	parentalControlConfig *nextdns.ParentalControlConfig
 	settingsConfig        *nextdns.SettingsConfig
+	settingsCSAM          *bool
 	blocklists            []string
 	natives               []string
 	denylistEntries       []nextdns.DomainEntry
@@ -1845,7 +1846,7 @@ func (m *mockNextDNSClient) GetProfile(ctx context.Context, profileID string) (*
 		return nil, m.getProfileError
 	}
 	return &sdknextdns.Profile{
-		Name:        "Mock Profile",
+		Name:        new("Mock Profile"),
 		Fingerprint: "fp-mock-" + profileID,
 	}, nil
 }
@@ -1919,53 +1920,22 @@ func (m *mockNextDNSClient) SyncSecurityTLDs(ctx context.Context, profileID stri
 	return nil
 }
 
-func (m *mockNextDNSClient) GetDenylist(ctx context.Context, profileID string) ([]*sdknextdns.Denylist, error) {
-	return []*sdknextdns.Denylist{}, nil
+func (m *mockNextDNSClient) GetDenylist(ctx context.Context, profileID string) ([]*sdknextdns.DenylistEntry, error) {
+	return []*sdknextdns.DenylistEntry{}, nil
 }
 
-func (m *mockNextDNSClient) GetAllowlist(ctx context.Context, profileID string) ([]*sdknextdns.Allowlist, error) {
-	return []*sdknextdns.Allowlist{}, nil
+func (m *mockNextDNSClient) GetAllowlist(ctx context.Context, profileID string) ([]*sdknextdns.AllowlistEntry, error) {
+	return []*sdknextdns.AllowlistEntry{}, nil
 }
 
-func (m *mockNextDNSClient) GetSecurityTLDs(ctx context.Context, profileID string) ([]*sdknextdns.SecurityTlds, error) {
-	return []*sdknextdns.SecurityTlds{}, nil
+func (m *mockNextDNSClient) GetSecurityTLDs(ctx context.Context, profileID string) ([]*sdknextdns.SecurityTLD, error) {
+	return []*sdknextdns.SecurityTLD{}, nil
 }
 
-func (m *mockNextDNSClient) UpdateSettings(ctx context.Context, profileID string, config *nextdns.SettingsConfig) error {
+func (m *mockNextDNSClient) UpdateSettings(ctx context.Context, profileID string, config *nextdns.SettingsConfig, csam *bool) error {
 	m.updateSettingsCalled = true
 	m.settingsConfig = config
-	return nil
-}
-
-func (m *mockNextDNSClient) AddAllowlistEntry(ctx context.Context, profileID string, domain string, active bool) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) DeleteAllowlistEntry(ctx context.Context, profileID string, domain string) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) AddDenylistEntry(ctx context.Context, profileID string, domain string, active bool) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) DeleteDenylistEntry(ctx context.Context, profileID string, domain string) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) AddSecurityTLD(ctx context.Context, profileID string, tld string) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) DeleteSecurityTLD(ctx context.Context, profileID string, tld string) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) AddPrivacyNative(ctx context.Context, profileID string, nativeID string) error {
-	return nil
-}
-
-func (m *mockNextDNSClient) DeletePrivacyNative(ctx context.Context, profileID string, nativeID string) error {
+	m.settingsCSAM = csam
 	return nil
 }
 
@@ -1973,28 +1943,28 @@ func (m *mockNextDNSClient) GetSettings(ctx context.Context, profileID string) (
 	return &sdknextdns.Settings{}, nil
 }
 
-func (m *mockNextDNSClient) GetPrivacyBlocklists(ctx context.Context, profileID string) ([]*sdknextdns.PrivacyBlocklists, error) {
-	return []*sdknextdns.PrivacyBlocklists{}, nil
+func (m *mockNextDNSClient) GetPrivacyBlocklists(ctx context.Context, profileID string) ([]*sdknextdns.PrivacyBlocklist, error) {
+	return []*sdknextdns.PrivacyBlocklist{}, nil
 }
 
-func (m *mockNextDNSClient) GetPrivacyNatives(ctx context.Context, profileID string) ([]*sdknextdns.PrivacyNatives, error) {
-	return []*sdknextdns.PrivacyNatives{}, nil
+func (m *mockNextDNSClient) GetPrivacyNatives(ctx context.Context, profileID string) ([]*sdknextdns.PrivacyNative, error) {
+	return []*sdknextdns.PrivacyNative{}, nil
 }
 
-func (m *mockNextDNSClient) GetParentalControlCategories(ctx context.Context, profileID string) ([]*sdknextdns.ParentalControlCategories, error) {
-	return []*sdknextdns.ParentalControlCategories{}, nil
+func (m *mockNextDNSClient) GetParentalControlCategories(ctx context.Context, profileID string) ([]*sdknextdns.ParentalControlCategoryEntry, error) {
+	return []*sdknextdns.ParentalControlCategoryEntry{}, nil
 }
 
-func (m *mockNextDNSClient) GetParentalControlServices(ctx context.Context, profileID string) ([]*sdknextdns.ParentalControlServices, error) {
-	return []*sdknextdns.ParentalControlServices{}, nil
+func (m *mockNextDNSClient) GetParentalControlServices(ctx context.Context, profileID string) ([]*sdknextdns.ParentalControlServiceEntry, error) {
+	return []*sdknextdns.ParentalControlServiceEntry{}, nil
 }
 
 func (m *mockNextDNSClient) SyncRewrites(ctx context.Context, profileID string, entries []nextdns.RewriteEntry) error {
 	return nil
 }
 
-func (m *mockNextDNSClient) GetRewrites(ctx context.Context, profileID string) ([]*sdknextdns.Rewrites, error) {
-	return []*sdknextdns.Rewrites{}, nil
+func (m *mockNextDNSClient) GetRewrites(ctx context.Context, profileID string) ([]*sdknextdns.Rewrite, error) {
+	return []*sdknextdns.Rewrite{}, nil
 }
 
 func (m *mockNextDNSClient) GetSetup(ctx context.Context, profileID string) (*sdknextdns.Setup, error) {
@@ -2470,62 +2440,62 @@ func TestReconcile_ObserveMode_Success(t *testing.T) {
 	mockNDS := nextdns.NewMockClient()
 	mockNDS.SetProfile("abc123", "Remote Profile", "fp04d207c439ee4858")
 	mockNDS.Security["abc123"] = &sdknextdns.Security{
-		AiThreatDetection:  true,
-		GoogleSafeBrowsing: true,
+		AIThreatDetection:  new(true),
+		GoogleSafeBrowsing: new(true),
 	}
 	mockNDS.Privacy["abc123"] = &sdknextdns.Privacy{
-		DisguisedTrackers: true,
+		DisguisedTrackers: new(true),
 	}
 	mockNDS.ParentalControl["abc123"] = &sdknextdns.ParentalControl{
-		SafeSearch:  true,
-		BlockBypass: true,
+		SafeSearch:  new(true),
+		BlockBypass: new(true),
 		Recreation: &sdknextdns.ParentalControlRecreation{
-			Timezone: "America/New_York",
+			Timezone: new("America/New_York"),
 			Times: &sdknextdns.ParentalControlRecreationTimes{
-				Monday:   &sdknextdns.ParentalControlRecreationInterval{Start: "15:00", End: "20:00"},
-				Saturday: &sdknextdns.ParentalControlRecreationInterval{Start: "09:00", End: "21:00"},
+				Monday:   &sdknextdns.ParentalControlRecreationInterval{Start: new("15:00"), End: new("20:00")},
+				Saturday: &sdknextdns.ParentalControlRecreationInterval{Start: new("09:00"), End: new("21:00")},
 			},
 		},
 	}
-	mockNDS.ParentalControlCategories["abc123"] = []*sdknextdns.ParentalControlCategories{
-		{ID: "gambling", Active: true, Recreation: true},
-		{ID: "adult", Active: true, Recreation: false},
+	mockNDS.ParentalControlCategories["abc123"] = []*sdknextdns.ParentalControlCategoryEntry{
+		{ID: "gambling", Active: new(true), Recreation: new(true)},
+		{ID: "adult", Active: new(true), Recreation: new(false)},
 	}
-	mockNDS.Denylists["abc123"] = []*sdknextdns.Denylist{
-		{ID: "bad.com", Active: true},
+	mockNDS.Denylists["abc123"] = []*sdknextdns.DenylistEntry{
+		{ID: "bad.com", Active: new(true)},
 	}
-	mockNDS.Allowlists["abc123"] = []*sdknextdns.Allowlist{
-		{ID: "good.com", Active: true},
+	mockNDS.Allowlists["abc123"] = []*sdknextdns.AllowlistEntry{
+		{ID: "good.com", Active: new(true)},
 	}
 	mockNDS.SetupData["abc123"] = &sdknextdns.Setup{
-		Ipv4:     []string{"45.90.28.0"},
-		Ipv6:     []string{"2a07:a8c0::"},
-		Dnscrypt: "sdns://test-stamp",
+		IPv4:     []string{"45.90.28.0"},
+		IPv6:     []string{"2a07:a8c0::"},
+		DNSCrypt: "sdns://test-stamp",
 		LinkedIP: &sdknextdns.SetupLinkedIP{
 			Servers:     []string{"45.90.28.0", "45.90.30.0"},
 			IP:          "203.0.113.1",
-			Ddns:        "test.dns1.nextdns.io",
+			DDNS:        new("test.dns1.nextdns.io"),
 			UpdateToken: "secret-token-should-not-appear",
 		},
 	}
 	mockNDS.Settings["abc123"] = &sdknextdns.Settings{
 		Logs: &sdknextdns.SettingsLogs{
-			Enabled:   true,
-			Retention: 604800,
-			Location:  "eu",
+			Enabled:   new(true),
+			Retention: new(sdknextdns.Retention7d),
+			Location:  new(sdknextdns.LogLocationEU),
 			Drop: &sdknextdns.SettingsLogsDrop{
-				IP:     false,
-				Domain: false,
+				IP:     new(false),
+				Domain: new(false),
 			},
 		},
-		BlockPage: &sdknextdns.SettingsBlockPage{Enabled: true},
+		BlockPage: &sdknextdns.SettingsBlockPage{Enabled: new(true)},
 		Performance: &sdknextdns.SettingsPerformance{
-			Ecs:             true,
-			CacheBoost:      true,
-			CnameFlattening: true,
+			ECS:             new(true),
+			CacheBoost:      new(true),
+			CNAMEFlattening: new(true),
 		},
-		Web3: false,
-		BAV:  true,
+		Web3: new(false),
+		BAV:  new(true),
 	}
 
 	reconciler := &NextDNSProfileReconciler{
@@ -2838,14 +2808,14 @@ func TestReadFullProfile_LogDropInversion(t *testing.T) {
 		mockNDS.SetProfile("abc123", "Test", "abc123.dns.nextdns.io")
 		mockNDS.Settings["abc123"] = &sdknextdns.Settings{
 			Logs: &sdknextdns.SettingsLogs{
-				Enabled:   true,
-				Retention: 604800,
+				Enabled:   new(true),
+				Retention: new(sdknextdns.Retention7d),
 				Drop: &sdknextdns.SettingsLogsDrop{
-					IP:     true, // Don't log IPs
-					Domain: true, // Don't log domains
+					IP:     new(true), // Don't log IPs
+					Domain: new(true), // Don't log domains
 				},
 			},
-			BlockPage: &sdknextdns.SettingsBlockPage{Enabled: true},
+			BlockPage: &sdknextdns.SettingsBlockPage{Enabled: new(true)},
 		}
 
 		fakeClient := fake.NewClientBuilder().
@@ -2910,11 +2880,11 @@ func TestReadFullProfile_LogDropInversion(t *testing.T) {
 		mockNDS.SetProfile("def456", "Test", "def456.dns.nextdns.io")
 		mockNDS.Settings["def456"] = &sdknextdns.Settings{
 			Logs: &sdknextdns.SettingsLogs{
-				Enabled:   true,
-				Retention: 2592000,
+				Enabled:   new(true),
+				Retention: new(sdknextdns.Retention30d),
 				// Drop is nil
 			},
-			BlockPage: &sdknextdns.SettingsBlockPage{Enabled: true},
+			BlockPage: &sdknextdns.SettingsBlockPage{Enabled: new(true)},
 		}
 
 		fakeClient := fake.NewClientBuilder().
@@ -3499,20 +3469,20 @@ func TestSyncWithNextDNS_FullSettings(t *testing.T) {
 
 	settings := mockNDS.Settings["abc123"]
 	require.NotNil(t, settings)
-	assert.True(t, settings.Web3)
-	assert.True(t, settings.BAV)
+	assert.True(t, boolValue(settings.Web3, false))
+	assert.True(t, boolValue(settings.BAV, false))
 	require.NotNil(t, settings.Performance)
-	assert.True(t, settings.Performance.Ecs)
-	assert.False(t, settings.Performance.CacheBoost)
-	assert.True(t, settings.Performance.CnameFlattening)
+	assert.True(t, boolValue(settings.Performance.ECS, false))
+	assert.False(t, boolValue(settings.Performance.CacheBoost, true))
+	assert.True(t, boolValue(settings.Performance.CNAMEFlattening, false))
 	require.NotNil(t, settings.Logs)
 	require.NotNil(t, settings.Logs.Drop)
 	// LogClientsIPs=true -> Drop.IP=false (inverted)
-	assert.False(t, settings.Logs.Drop.IP, "LogClientsIPs=true should mean Drop.IP=false")
+	assert.False(t, boolValue(settings.Logs.Drop.IP, true), "LogClientsIPs=true should mean Drop.IP=false")
 	// LogDomains=false -> Drop.Domain=true (inverted)
-	assert.True(t, settings.Logs.Drop.Domain, "LogDomains=false should mean Drop.Domain=true")
+	assert.True(t, boolValue(settings.Logs.Drop.Domain, false), "LogDomains=false should mean Drop.Domain=true")
 	// Location should be passed through
-	assert.Equal(t, "ch", settings.Logs.Location, "Location should be passed through to SDK")
+	assert.Equal(t, sdknextdns.LogLocationCH, valueOr(settings.Logs.Location, ""), "Location should be passed through to SDK")
 }
 
 func TestSyncWithNextDNS_Rewrites(t *testing.T) {
@@ -3690,15 +3660,15 @@ func TestReconcile_ObserveMode_SkipsUpdateWhenUnchanged(t *testing.T) {
 	mockNDS := nextdns.NewMockClient()
 	mockNDS.SetProfile("abc123", "Test Profile", "fp-abc123")
 	mockNDS.Security["abc123"] = &sdknextdns.Security{
-		AiThreatDetection:  true,
-		GoogleSafeBrowsing: true,
+		AIThreatDetection:  new(true),
+		GoogleSafeBrowsing: new(true),
 	}
 	mockNDS.Privacy["abc123"] = &sdknextdns.Privacy{
-		DisguisedTrackers: true,
+		DisguisedTrackers: new(true),
 	}
 	mockNDS.Settings["abc123"] = &sdknextdns.Settings{
-		Logs:      &sdknextdns.SettingsLogs{Enabled: true, Retention: 604800},
-		BlockPage: &sdknextdns.SettingsBlockPage{Enabled: true},
+		Logs:      &sdknextdns.SettingsLogs{Enabled: new(true), Retention: new(sdknextdns.Retention7d)},
+		BlockPage: &sdknextdns.SettingsBlockPage{Enabled: new(true)},
 	}
 	mockNDS.SetupData["abc123"] = &sdknextdns.Setup{}
 
@@ -3837,13 +3807,13 @@ func TestReconcile_ManagedMode_SkipsUpdateWhenUnchanged(t *testing.T) {
 
 func TestBuildProfileSetup(t *testing.T) {
 	setup := &sdknextdns.Setup{
-		Ipv4:     []string{"45.90.28.198", "45.90.30.198"},
-		Ipv6:     []string{"2a07:a8c0::c6", "2a07:a8c1::c6"},
-		Dnscrypt: "sdns://test-stamp",
+		IPv4:     []string{"45.90.28.198", "45.90.30.198"},
+		IPv6:     []string{"2a07:a8c0::c6", "2a07:a8c1::c6"},
+		DNSCrypt: "sdns://test-stamp",
 		LinkedIP: &sdknextdns.SetupLinkedIP{
 			Servers: []string{"45.90.28.198", "45.90.30.198"},
 			IP:      "203.0.113.1",
-			Ddns:    "test.dns1.nextdns.io",
+			DDNS:    new("test.dns1.nextdns.io"),
 		},
 	}
 
@@ -3868,7 +3838,7 @@ func TestBuildProfileSetup_NilInput(t *testing.T) {
 
 func TestBuildProfileSetup_NoLinkedIP(t *testing.T) {
 	setup := &sdknextdns.Setup{
-		Ipv4: []string{"45.90.28.198"},
+		IPv4: []string{"45.90.28.198"},
 	}
 
 	result := buildProfileSetup(setup, "abc123")
@@ -3878,4 +3848,162 @@ func TestBuildProfileSetup_NoLinkedIP(t *testing.T) {
 	assert.Nil(t, result.LinkedIP)
 	assert.Equal(t, "abc123.dns.nextdns.io", result.DoTHostname)
 	assert.Equal(t, "https://dns.nextdns.io/abc123", result.DoHURL)
+}
+
+// TestSyncWithNextDNS_CSAMRoute pins where csam goes: it is configured under
+// spec.security but the API takes it through the settings endpoint.
+func TestSyncWithNextDNS_CSAMRoute(t *testing.T) {
+	tests := []struct {
+		name       string
+		security   *nextdnsv1alpha1.SecuritySpec
+		settings   *nextdnsv1alpha1.SettingsSpec
+		wantCall   bool
+		wantConfig bool
+		wantCSAM   *bool
+	}{
+		{
+			name:       "security csam false, no settings",
+			security:   &nextdnsv1alpha1.SecuritySpec{CSAM: new(false)},
+			wantCall:   true,
+			wantConfig: false,
+			wantCSAM:   new(false),
+		},
+		{
+			name:       "security without csam defaults to true, no settings",
+			security:   &nextdnsv1alpha1.SecuritySpec{},
+			wantCall:   true,
+			wantConfig: false,
+			wantCSAM:   new(true),
+		},
+		{
+			name:       "settings only sends config and no csam",
+			settings:   &nextdnsv1alpha1.SettingsSpec{},
+			wantCall:   true,
+			wantConfig: true,
+			wantCSAM:   nil,
+		},
+		{
+			name:     "neither section makes no settings call",
+			wantCall: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			ctx := context.Background()
+
+			profile := &nextdnsv1alpha1.NextDNSProfile{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       "test-csam-route",
+					Namespace:  "default",
+					Finalizers: []string{FinalizerName},
+				},
+				Spec: nextdnsv1alpha1.NextDNSProfileSpec{
+					Name:      "CSAM Route",
+					ProfileID: "abc123",
+					CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
+						Name: "nextdns-secret",
+					},
+					Security: tt.security,
+					Settings: tt.settings,
+				},
+			}
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "nextdns-secret", Namespace: "default"},
+				Data:       map[string][]byte{"api-key": []byte("test-api-key")},
+			}
+
+			mockNDS := nextdns.NewMockClient()
+			mockNDS.SetProfile("abc123", "CSAM Route", "abc123.dns.nextdns.io")
+
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(profile, secret).
+				WithStatusSubresource(profile).
+				Build()
+
+			reconciler := &NextDNSProfileReconciler{
+				Client:     fakeClient,
+				Scheme:     scheme,
+				SyncPeriod: 5 * time.Minute,
+				ClientFactory: func(apiKey string) (nextdns.ClientInterface, error) {
+					return mockNDS, nil
+				},
+			}
+
+			_, err := reconciler.Reconcile(ctx, ctrl.Request{
+				NamespacedName: types.NamespacedName{Name: "test-csam-route", Namespace: "default"},
+			})
+			require.NoError(t, err)
+
+			var last *nextdns.MockCall
+			for i := range mockNDS.Calls {
+				if mockNDS.Calls[i].Method == "UpdateSettings" {
+					last = &mockNDS.Calls[i]
+				}
+			}
+			if !tt.wantCall {
+				assert.Nil(t, last, "UpdateSettings must not be called")
+				return
+			}
+			require.NotNil(t, last, "UpdateSettings must be called")
+			require.Len(t, last.Args, 3)
+
+			gotConfig, ok := last.Args[1].(*nextdns.SettingsConfig)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantConfig, gotConfig != nil, "config presence")
+
+			gotCSAM, ok := last.Args[2].(*bool)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantCSAM, gotCSAM)
+		})
+	}
+}
+
+// TestReadFullProfile_NilPointerReads pins G14: an API answer that leaves every
+// optional field out must not panic the observe path.
+func TestReadFullProfile_NilPointerReads(t *testing.T) {
+	ctx := context.Background()
+
+	mockNDS := nextdns.NewMockClient()
+	mockNDS.SetProfile("abc123", "Nil Reads", "fp")
+	mockNDS.Settings["abc123"] = &sdknextdns.Settings{Logs: &sdknextdns.SettingsLogs{Drop: &sdknextdns.SettingsLogsDrop{}}}
+	mockNDS.Security["abc123"] = &sdknextdns.Security{}
+	mockNDS.Privacy["abc123"] = &sdknextdns.Privacy{}
+
+	r := &NextDNSProfileReconciler{}
+
+	var (
+		observed *nextdnsv1alpha1.ObservedConfig
+		err      error
+	)
+	require.NotPanics(t, func() {
+		observed, _, _, err = r.readFullProfile(ctx, mockNDS, "abc123")
+	})
+	require.NoError(t, err)
+
+	require.NotNil(t, observed.Settings)
+	require.NotNil(t, observed.Settings.Logs)
+	logs := observed.Settings.Logs
+	assert.True(t, logs.LogClientsIPs)
+	assert.True(t, logs.LogDomains)
+	assert.False(t, logs.Enabled)
+	assert.Zero(t, logs.Retention)
+	assert.Empty(t, logs.Location)
+
+	sec := observed.Security
+	require.NotNil(t, sec)
+	assert.False(t, sec.ThreatIntelligenceFeeds)
+	assert.False(t, sec.AIThreatDetection)
+	assert.False(t, sec.GoogleSafeBrowsing)
+	assert.False(t, sec.Cryptojacking)
+	assert.False(t, sec.DNSRebinding)
+	assert.False(t, sec.IDNHomographs)
+	assert.False(t, sec.Typosquatting)
+	assert.False(t, sec.DGA)
+	assert.False(t, sec.NRD)
+	assert.False(t, sec.DDNS)
+	assert.False(t, sec.Parking)
+	assert.False(t, sec.CSAM)
 }

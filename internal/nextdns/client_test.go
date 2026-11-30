@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	sdknextdns "github.com/jacaudi/nextdns-go/nextdns"
+	sdknextdns "github.com/jacaudi/nextdns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,38 +49,26 @@ func TestSecurityConfig(t *testing.T) {
 		GoogleSafeBrowsing:      true,
 		Cryptojacking:           true,
 		DNSRebinding:            true,
-		IDNHomographs:           true,
-		Typosquatting:           true,
-		DGA:                     true,
 		NRD:                     false,
 		DDNS:                    false,
 		Parking:                 true,
-		CSAM:                    true,
 	}
 
 	assert.True(t, config.AIThreatDetection)
 	assert.True(t, config.GoogleSafeBrowsing)
 	assert.True(t, config.Cryptojacking)
 	assert.True(t, config.DNSRebinding)
-	assert.True(t, config.IDNHomographs)
-	assert.True(t, config.Typosquatting)
-	assert.True(t, config.DGA)
 	assert.False(t, config.NRD)
 	assert.False(t, config.DDNS)
 	assert.True(t, config.Parking)
-	assert.True(t, config.CSAM)
 }
 
 func TestPrivacyConfig(t *testing.T) {
 	config := &PrivacyConfig{
-		Blocklists:        []string{"blocklist1", "blocklist2"},
-		Natives:           []string{"apple", "windows"},
 		DisguisedTrackers: true,
 		AllowAffiliate:    false,
 	}
 
-	assert.Equal(t, 2, len(config.Blocklists))
-	assert.Equal(t, 2, len(config.Natives))
 	assert.True(t, config.DisguisedTrackers)
 	assert.False(t, config.AllowAffiliate)
 }
@@ -117,36 +105,6 @@ func TestSettingsConfig(t *testing.T) {
 	assert.False(t, config.Web3)
 }
 
-func TestProfileConfig(t *testing.T) {
-	config := &ProfileConfig{
-		Name: "Test Profile",
-		Security: &SecurityConfig{
-			AIThreatDetection: true,
-		},
-		Privacy: &PrivacyConfig{
-			DisguisedTrackers: true,
-		},
-		ParentalControl: &ParentalControlConfig{
-			SafeSearch: true,
-		},
-		Denylist:    []string{"bad.com"},
-		Allowlist:   []string{"good.com"},
-		BlockedTLDs: []string{"xyz"},
-		Settings: &SettingsConfig{
-			LogsEnabled: true,
-		},
-	}
-
-	assert.Equal(t, "Test Profile", config.Name)
-	assert.NotNil(t, config.Security)
-	assert.NotNil(t, config.Privacy)
-	assert.NotNil(t, config.ParentalControl)
-	assert.Equal(t, 1, len(config.Denylist))
-	assert.Equal(t, 1, len(config.Allowlist))
-	assert.Equal(t, 1, len(config.BlockedTLDs))
-	assert.NotNil(t, config.Settings)
-}
-
 func TestMockClient_CreateProfile(t *testing.T) {
 	mock := NewMockClient()
 
@@ -172,7 +130,7 @@ func TestMockClient_GetProfile(t *testing.T) {
 	// Then get it
 	profile, err := mock.GetProfile(context.Background(), profileID)
 	require.NoError(t, err)
-	assert.Equal(t, "Test Profile", profile.Name)
+	assert.Equal(t, "Test Profile", valueOr(profile.Name, ""))
 
 	// Get non-existent profile
 	_, err = mock.GetProfile(context.Background(), "non-existent")
@@ -191,7 +149,7 @@ func TestMockClient_UpdateProfile(t *testing.T) {
 
 	profile, err := mock.GetProfile(context.Background(), profileID)
 	require.NoError(t, err)
-	assert.Equal(t, "Updated Name", profile.Name)
+	assert.Equal(t, "Updated Name", valueOr(profile.Name, ""))
 }
 
 func TestMockClient_DeleteProfile(t *testing.T) {
@@ -224,9 +182,9 @@ func TestMockClient_UpdateSecurity(t *testing.T) {
 
 	security, err := mock.GetSecurity(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, security.AiThreatDetection)
-	assert.True(t, security.GoogleSafeBrowsing)
-	assert.False(t, security.Cryptojacking)
+	assert.True(t, valueOr(security.AIThreatDetection, false))
+	assert.True(t, valueOr(security.GoogleSafeBrowsing, false))
+	assert.False(t, valueOr(security.Cryptojacking, true))
 }
 
 func TestMockClient_UpdateSecurity_NilConfig(t *testing.T) {
@@ -249,8 +207,8 @@ func TestMockClient_UpdatePrivacy(t *testing.T) {
 
 	privacy, err := mock.GetPrivacy(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, privacy.DisguisedTrackers)
-	assert.False(t, privacy.AllowAffiliate)
+	assert.True(t, valueOr(privacy.DisguisedTrackers, false))
+	assert.False(t, valueOr(privacy.AllowAffiliate, true))
 }
 
 func TestSyncDenylist_NoPrefetch(t *testing.T) {
@@ -288,7 +246,7 @@ func TestMockClient_SyncDenylist(t *testing.T) {
 	// Verify active states are preserved
 	activeCount := 0
 	for _, entry := range denylist {
-		if entry.Active {
+		if valueOr(entry.Active, false) {
 			activeCount++
 		}
 	}
@@ -313,7 +271,7 @@ func TestMockClient_SyncAllowlist(t *testing.T) {
 	// Verify active states are preserved
 	activeCount := 0
 	for _, entry := range allowlist {
-		if entry.Active {
+		if valueOr(entry.Active, false) {
 			activeCount++
 		}
 	}
@@ -347,8 +305,8 @@ func TestMockClient_UpdateParentalControl(t *testing.T) {
 
 	pc, err := mock.GetParentalControl(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, pc.SafeSearch)
-	assert.False(t, pc.YoutubeRestrictedMode)
+	assert.True(t, valueOr(pc.SafeSearch, false))
+	assert.False(t, valueOr(pc.YoutubeRestrictedMode, true))
 
 	// Check categories were stored
 	assert.Equal(t, 2, len(mock.ParentalControlCategories["profile-1"]))
@@ -384,12 +342,12 @@ func TestMockClient_UpdateSettings(t *testing.T) {
 		BlockPageEnable: true,
 	}
 
-	err := mock.UpdateSettings(context.Background(), "profile-1", config)
+	err := mock.UpdateSettings(context.Background(), "profile-1", config, nil)
 	require.NoError(t, err)
 
-	assert.True(t, mock.SettingsLogs["profile-1"].Enabled)
-	assert.Equal(t, sdknextdns.LogRetention(2592000), mock.SettingsLogs["profile-1"].Retention)
-	assert.True(t, mock.SettingsBlockPage["profile-1"].Enabled)
+	assert.True(t, valueOr(mock.SettingsLogs["profile-1"].Enabled, false))
+	assert.Equal(t, sdknextdns.LogRetention(2592000), valueOr(mock.SettingsLogs["profile-1"].Retention, 0))
+	assert.True(t, valueOr(mock.SettingsBlockPage["profile-1"].Enabled, false))
 }
 
 func TestMockClient_ErrorInjection(t *testing.T) {
@@ -496,8 +454,8 @@ func TestMockClient_GetSecurity(t *testing.T) {
 	// Now get it
 	security, err = mock.GetSecurity(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, security.AiThreatDetection)
-	assert.True(t, security.GoogleSafeBrowsing)
+	assert.True(t, valueOr(security.AIThreatDetection, false))
+	assert.True(t, valueOr(security.GoogleSafeBrowsing, false))
 
 	// Test error injection
 	mock.GetSecurityError = assert.AnError
@@ -524,8 +482,8 @@ func TestMockClient_GetPrivacy(t *testing.T) {
 	// Now get it
 	privacy, err = mock.GetPrivacy(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, privacy.DisguisedTrackers)
-	assert.False(t, privacy.AllowAffiliate)
+	assert.True(t, valueOr(privacy.DisguisedTrackers, false))
+	assert.False(t, valueOr(privacy.AllowAffiliate, true))
 
 	// Test error injection
 	mock.GetPrivacyError = assert.AnError
@@ -554,8 +512,8 @@ func TestMockClient_GetParentalControl(t *testing.T) {
 	// Now get it
 	pc, err = mock.GetParentalControl(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.True(t, pc.SafeSearch)
-	assert.True(t, pc.YoutubeRestrictedMode)
+	assert.True(t, valueOr(pc.SafeSearch, false))
+	assert.True(t, valueOr(pc.YoutubeRestrictedMode, false))
 
 	// Test error injection
 	mock.GetParentalControlError = assert.AnError
@@ -648,7 +606,7 @@ func TestMockClient_UpdateProfile_NonExistent(t *testing.T) {
 	// Verify it was created
 	profile, err := mock.GetProfile(context.Background(), "non-existent")
 	require.NoError(t, err)
-	assert.Equal(t, "New Name", profile.Name)
+	assert.Equal(t, "New Name", valueOr(profile.Name, ""))
 }
 
 func TestMockClient_UpdateProfile_Existing(t *testing.T) {
@@ -665,7 +623,7 @@ func TestMockClient_UpdateProfile_Existing(t *testing.T) {
 	// Verify it was updated
 	profile, err := mock.GetProfile(context.Background(), profileID)
 	require.NoError(t, err)
-	assert.Equal(t, "Updated Name", profile.Name)
+	assert.Equal(t, "Updated Name", valueOr(profile.Name, ""))
 }
 
 func TestMockClient_UpdateProfile_Error(t *testing.T) {
@@ -717,7 +675,7 @@ func TestMockClient_UpdateParentalControl_Error(t *testing.T) {
 func TestMockClient_UpdateSettings_NilConfig(t *testing.T) {
 	mock := NewMockClient()
 
-	err := mock.UpdateSettings(context.Background(), "profile-1", nil)
+	err := mock.UpdateSettings(context.Background(), "profile-1", nil, nil)
 	require.NoError(t, err)
 }
 
@@ -725,7 +683,7 @@ func TestMockClient_UpdateSettings_Error(t *testing.T) {
 	mock := NewMockClient()
 	mock.UpdateSettingsError = assert.AnError
 
-	err := mock.UpdateSettings(context.Background(), "profile-1", &SettingsConfig{})
+	err := mock.UpdateSettings(context.Background(), "profile-1", &SettingsConfig{}, nil)
 	assert.Error(t, err)
 }
 
@@ -798,152 +756,6 @@ func TestDomainEntryType(t *testing.T) {
 	assert.False(t, inactiveEntry.Active)
 }
 
-// Tests for individual list operations (v0.7.0-v0.11.0 SDK features)
-
-func TestMockClient_AddAllowlistEntry(t *testing.T) {
-	mock := NewMockClient()
-
-	err := mock.AddAllowlistEntry(context.Background(), "profile-1", "good.com", true)
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("AddAllowlistEntry"))
-
-	// Verify the entry was added
-	allowlist, err := mock.GetAllowlist(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(allowlist))
-	assert.Equal(t, "good.com", allowlist[0].ID)
-	assert.True(t, allowlist[0].Active)
-
-	// Add another entry with active=false
-	err = mock.AddAllowlistEntry(context.Background(), "profile-1", "inactive.com", false)
-	require.NoError(t, err)
-
-	allowlist, err = mock.GetAllowlist(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 2, len(allowlist))
-}
-
-func TestMockClient_DeleteAllowlistEntry(t *testing.T) {
-	mock := NewMockClient()
-
-	// Add some entries first
-	err := mock.AddAllowlistEntry(context.Background(), "profile-1", "good.com", true)
-	require.NoError(t, err)
-	err = mock.AddAllowlistEntry(context.Background(), "profile-1", "other.com", true)
-	require.NoError(t, err)
-
-	// Delete one
-	err = mock.DeleteAllowlistEntry(context.Background(), "profile-1", "good.com")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("DeleteAllowlistEntry"))
-
-	// Verify it was removed
-	allowlist, err := mock.GetAllowlist(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(allowlist))
-	assert.Equal(t, "other.com", allowlist[0].ID)
-}
-
-func TestMockClient_AddDenylistEntry(t *testing.T) {
-	mock := NewMockClient()
-
-	err := mock.AddDenylistEntry(context.Background(), "profile-1", "bad.com", true)
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("AddDenylistEntry"))
-
-	// Verify the entry was added
-	denylist, err := mock.GetDenylist(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(denylist))
-	assert.Equal(t, "bad.com", denylist[0].ID)
-	assert.True(t, denylist[0].Active)
-}
-
-func TestMockClient_DeleteDenylistEntry(t *testing.T) {
-	mock := NewMockClient()
-
-	// Add some entries first
-	err := mock.AddDenylistEntry(context.Background(), "profile-1", "bad.com", true)
-	require.NoError(t, err)
-	err = mock.AddDenylistEntry(context.Background(), "profile-1", "evil.com", true)
-	require.NoError(t, err)
-
-	// Delete one
-	err = mock.DeleteDenylistEntry(context.Background(), "profile-1", "bad.com")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("DeleteDenylistEntry"))
-
-	// Verify it was removed
-	denylist, err := mock.GetDenylist(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(denylist))
-	assert.Equal(t, "evil.com", denylist[0].ID)
-}
-
-func TestMockClient_AddSecurityTLD(t *testing.T) {
-	mock := NewMockClient()
-
-	err := mock.AddSecurityTLD(context.Background(), "profile-1", "xyz")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("AddSecurityTLD"))
-
-	// Verify the TLD was added
-	tlds, err := mock.GetSecurityTLDs(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(tlds))
-	assert.Equal(t, "xyz", tlds[0].ID)
-}
-
-func TestMockClient_DeleteSecurityTLD(t *testing.T) {
-	mock := NewMockClient()
-
-	// Add some TLDs first
-	err := mock.AddSecurityTLD(context.Background(), "profile-1", "xyz")
-	require.NoError(t, err)
-	err = mock.AddSecurityTLD(context.Background(), "profile-1", "tk")
-	require.NoError(t, err)
-
-	// Delete one
-	err = mock.DeleteSecurityTLD(context.Background(), "profile-1", "xyz")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("DeleteSecurityTLD"))
-
-	// Verify it was removed
-	tlds, err := mock.GetSecurityTLDs(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 1, len(tlds))
-	assert.Equal(t, "tk", tlds[0].ID)
-}
-
-func TestMockClient_AddPrivacyNative(t *testing.T) {
-	mock := NewMockClient()
-
-	err := mock.AddPrivacyNative(context.Background(), "profile-1", "apple")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("AddPrivacyNative"))
-
-	// Verify the native was added
-	assert.Equal(t, 1, len(mock.PrivacyNatives["profile-1"]))
-}
-
-func TestMockClient_DeletePrivacyNative(t *testing.T) {
-	mock := NewMockClient()
-
-	// Add some natives first
-	err := mock.AddPrivacyNative(context.Background(), "profile-1", "apple")
-	require.NoError(t, err)
-	err = mock.AddPrivacyNative(context.Background(), "profile-1", "windows")
-	require.NoError(t, err)
-
-	// Delete one
-	err = mock.DeletePrivacyNative(context.Background(), "profile-1", "apple")
-	require.NoError(t, err)
-	assert.True(t, mock.WasMethodCalled("DeletePrivacyNative"))
-
-	// Verify it was removed
-	assert.Equal(t, 1, len(mock.PrivacyNatives["profile-1"]))
-}
-
 func TestUpdateSettings_FullConfig(t *testing.T) {
 	mockClient := NewMockClient()
 	ctx := context.Background()
@@ -962,23 +774,23 @@ func TestUpdateSettings_FullConfig(t *testing.T) {
 		CnameFlattening: false,
 	}
 
-	err := mockClient.UpdateSettings(ctx, "test-profile", config)
+	err := mockClient.UpdateSettings(ctx, "test-profile", config, nil)
 	require.NoError(t, err)
 
 	settings := mockClient.Settings["test-profile"]
 	require.NotNil(t, settings)
-	assert.True(t, settings.Web3)
+	assert.True(t, valueOr(settings.Web3, false))
 	require.NotNil(t, settings.Performance)
-	assert.True(t, settings.Performance.Ecs)
-	assert.True(t, settings.Performance.CacheBoost)
-	assert.False(t, settings.Performance.CnameFlattening)
+	assert.True(t, valueOr(settings.Performance.ECS, false))
+	assert.True(t, valueOr(settings.Performance.CacheBoost, false))
+	assert.False(t, valueOr(settings.Performance.CNAMEFlattening, true))
 	require.NotNil(t, settings.Logs)
-	assert.True(t, settings.Logs.Enabled)
-	assert.Equal(t, sdknextdns.LogRetention(2592000), settings.Logs.Retention)
+	assert.True(t, valueOr(settings.Logs.Enabled, false))
+	assert.Equal(t, sdknextdns.LogRetention(2592000), valueOr(settings.Logs.Retention, 0))
 	// LogClientsIPs=true means Drop.IP=false (inverted logic)
 	require.NotNil(t, settings.Logs.Drop)
-	assert.False(t, settings.Logs.Drop.IP, "LogClientsIPs=true should mean Drop.IP=false")
-	assert.False(t, settings.Logs.Drop.Domain, "LogDomains=true should mean Drop.Domain=false")
+	assert.False(t, valueOr(settings.Logs.Drop.IP, true), "LogClientsIPs=true should mean Drop.IP=false")
+	assert.False(t, valueOr(settings.Logs.Drop.Domain, true), "LogDomains=true should mean Drop.Domain=false")
 }
 
 func TestUpdateSettings_InvertedDropLogic(t *testing.T) {
@@ -995,32 +807,15 @@ func TestUpdateSettings_InvertedDropLogic(t *testing.T) {
 		LogRetention:  604800, // 7 days in seconds
 	}
 
-	err := mockClient.UpdateSettings(ctx, "test-profile", config)
+	err := mockClient.UpdateSettings(ctx, "test-profile", config, nil)
 	require.NoError(t, err)
 
 	settings := mockClient.Settings["test-profile"]
 	require.NotNil(t, settings)
 	require.NotNil(t, settings.Logs)
 	require.NotNil(t, settings.Logs.Drop)
-	assert.True(t, settings.Logs.Drop.IP, "LogClientsIPs=false should mean Drop.IP=true")
-	assert.True(t, settings.Logs.Drop.Domain, "LogDomains=false should mean Drop.Domain=true")
-}
-
-func TestMockClient_IndividualOperations_EmptyProfile(t *testing.T) {
-	mock := NewMockClient()
-
-	// Operations on non-existent profile should still work (create empty list)
-	err := mock.DeleteAllowlistEntry(context.Background(), "new-profile", "domain.com")
-	require.NoError(t, err)
-
-	err = mock.DeleteDenylistEntry(context.Background(), "new-profile", "domain.com")
-	require.NoError(t, err)
-
-	err = mock.DeleteSecurityTLD(context.Background(), "new-profile", "xyz")
-	require.NoError(t, err)
-
-	err = mock.DeletePrivacyNative(context.Background(), "new-profile", "apple")
-	require.NoError(t, err)
+	assert.True(t, valueOr(settings.Logs.Drop.IP, false), "LogClientsIPs=false should mean Drop.IP=true")
+	assert.True(t, valueOr(settings.Logs.Drop.Domain, false), "LogDomains=false should mean Drop.Domain=true")
 }
 
 func TestSyncRewrites(t *testing.T) {
@@ -1028,9 +823,9 @@ func TestSyncRewrites(t *testing.T) {
 	ctx := context.Background()
 
 	// Set up existing rewrites
-	mockClient.Rewrites["test-profile"] = []*sdknextdns.Rewrites{
-		{ID: "rw1", Name: "old.example.com", Content: "1.2.3.4"},
-		{ID: "rw2", Name: "keep.example.com", Content: "5.6.7.8"},
+	mockClient.Rewrites["test-profile"] = []*sdknextdns.Rewrite{
+		{ID: "rw1", Name: new("old.example.com"), Content: new("1.2.3.4")},
+		{ID: "rw2", Name: new("keep.example.com"), Content: new("5.6.7.8")},
 	}
 
 	// Desired state: keep one, add one, remove one
@@ -1048,7 +843,7 @@ func TestSyncRewrites(t *testing.T) {
 
 	names := make(map[string]string)
 	for _, rw := range result {
-		names[rw.Name] = rw.Content
+		names[valueOr(rw.Name, "")] = valueOr(rw.Content, "")
 	}
 	assert.Equal(t, "5.6.7.8", names["keep.example.com"])
 	assert.Equal(t, "9.10.11.12", names["new.example.com"])
@@ -1060,8 +855,8 @@ func TestSyncRewrites_EmptyDesired(t *testing.T) {
 	mockClient := NewMockClient()
 	ctx := context.Background()
 
-	mockClient.Rewrites["test-profile"] = []*sdknextdns.Rewrites{
-		{ID: "rw1", Name: "old.example.com", Content: "1.2.3.4"},
+	mockClient.Rewrites["test-profile"] = []*sdknextdns.Rewrite{
+		{ID: "rw1", Name: new("old.example.com"), Content: new("1.2.3.4")},
 	}
 
 	err := mockClient.SyncRewrites(ctx, "test-profile", []RewriteEntry{})
@@ -1070,4 +865,39 @@ func TestSyncRewrites_EmptyDesired(t *testing.T) {
 	result, err := mockClient.GetRewrites(ctx, "test-profile")
 	require.NoError(t, err)
 	assert.Equal(t, 0, len(result))
+}
+
+func TestMockClient_UpdateSettings_CSAM(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("csam only creates settings and records the call", func(t *testing.T) {
+		mock := NewMockClient()
+
+		require.NoError(t, mock.UpdateSettings(ctx, "p1", nil, new(true)))
+
+		require.NotNil(t, mock.Settings["p1"])
+		assert.True(t, valueOr(mock.Settings["p1"].CSAM, false))
+		require.Len(t, mock.Calls, 1)
+		assert.Equal(t, MockCall{Method: "UpdateSettings", Args: []any{"p1", (*SettingsConfig)(nil), new(true)}}, mock.Calls[0])
+	})
+
+	t.Run("config then csam keeps both", func(t *testing.T) {
+		mock := NewMockClient()
+
+		require.NoError(t, mock.UpdateSettings(ctx, "p1", &SettingsConfig{LogsEnabled: true}, new(false)))
+
+		got := mock.Settings["p1"]
+		require.NotNil(t, got)
+		assert.True(t, valueOr(got.Logs.Enabled, false))
+		assert.False(t, valueOr(got.CSAM, true))
+	})
+
+	t.Run("nil csam leaves the stored value untouched", func(t *testing.T) {
+		mock := NewMockClient()
+		mock.Settings["p1"] = &sdknextdns.Settings{CSAM: new(true)}
+
+		require.NoError(t, mock.UpdateSettings(ctx, "p1", nil, nil))
+
+		assert.True(t, valueOr(mock.Settings["p1"].CSAM, false))
+	})
 }

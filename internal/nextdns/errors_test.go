@@ -2,7 +2,10 @@ package nextdns
 
 import (
 	"errors"
+	"fmt"
 	"testing"
+
+	sdknextdns "github.com/jacaudi/nextdns"
 )
 
 func TestIsNotFoundError(t *testing.T) {
@@ -153,6 +156,30 @@ func TestHasErrorCode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := HasErrorCode(tt.err, tt.code); got != tt.expected {
 				t.Errorf("HasErrorCode() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestSDKSentinels(t *testing.T) {
+	tests := []struct {
+		name string
+		fn   func(error) bool
+		err  error
+		want bool
+	}{
+		{"not found sentinel", IsNotFoundError, fmt.Errorf("get profile: %w", sdknextdns.ErrNotFound), true},
+		{"not found vs unauthorized", IsNotFoundError, sdknextdns.ErrUnauthorized, false},
+		{"unauthorized sentinel", IsAuthError, fmt.Errorf("get profile: %w", sdknextdns.ErrUnauthorized), true},
+		{"unauthorized vs not found", IsAuthError, sdknextdns.ErrNotFound, false},
+		{"duplicate sentinel", IsDuplicateError, fmt.Errorf("add: %w", sdknextdns.ErrDuplicate), true},
+		{"duplicate vs not found", IsDuplicateError, sdknextdns.ErrNotFound, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.fn(tt.err); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
 	}

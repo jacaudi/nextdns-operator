@@ -12,16 +12,12 @@
     "body": {
       "aiThreatDetection": true,
       "cryptojacking": true,
-      "csam": true,
       "ddns": false,
-      "dga": true,
       "dnsRebinding": true,
       "googleSafeBrowsing": true,
-      "idnHomographs": true,
       "nrd": false,
       "parking": true,
-      "threatIntelligenceFeeds": true,
-      "typosquatting": true
+      "threatIntelligenceFeeds": true
     }
   },
   {
@@ -59,6 +55,7 @@
       "blockPage": {
         "enabled": true
       },
+      "csam": true,
       "logs": {
         "drop": {
           "domain": false,
