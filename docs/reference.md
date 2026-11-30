@@ -18,6 +18,14 @@ The operator honours `status.appliedTLDs` only when `status.appliedTLDsDigest` m
 
 ---
 
+## Status is operator-only
+
+Only the operator may write `nextdnsprofiles/status`, because it is the trust boundary for two fields:
+- `status.profileID` decides which NextDNS profile the spec is synced to. It is not authenticated.
+- `status.appliedTLDs` decides which TLD entries the operator may remove. It is authenticated by `status.appliedTLDsDigest`, but an older record the operator wrote can still be replayed (see [Upgrading](#upgrading)).
+
+Anyone who can patch the status subresource can point a profile's sync at another NextDNS profile reachable with the same API key. The chart and `config/rbac` grant `nextdnsprofiles/status` write (`get`, `patch`, `update`) only to the operator's ServiceAccount, through its own ClusterRole and ClusterRoleBinding. Neither ships an aggregated `edit`/`admin` role. Keep it that way: don't grant `patch` or `update` on `nextdnsprofiles/status` to users or other workloads, and check any aggregated or custom roles in your cluster (cluster-admin always has it).
+
 ## NextDNSProfile
 
 The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps to one profile in the NextDNS dashboard.
