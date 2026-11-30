@@ -40,7 +40,10 @@ serviceAccount:
   name: ""
   annotations: {}
 
-# -- RBAC configuration
+# -- RBAC configuration. The ClusterRole is bound only to the operator's ServiceAccount.
+# Only the operator may write nextdnsprofiles/status: it is the trust boundary for
+# status.profileID and status.appliedTLDs (see docs/reference.md, "Status is operator-only").
+# Do not grant patch/update on nextdnsprofiles/status to users or other workloads.
 rbac:
   # -- Enable RBAC resources
   enabled: true
