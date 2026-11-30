@@ -40,15 +40,15 @@ type SecretKeySelector struct {
 
 // DomainPattern must equal the Pattern marker on DomainEntry.Domain;
 // TestPatternConstantsMatchCRDs enforces it.
-const DomainPattern = `^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$`
+const DomainPattern = `^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$`
 
 // DomainEntry represents a domain in allow/deny lists
 type DomainEntry struct {
-	// Domain is the domain name; Punycode (xn--) labels are accepted, the last one included, and Unicode must be written in Punycode. NextDNS entries cover subdomains, so a leading "*." is accepted but stripped before sending (*.example.com is sent as example.com), and IDs are lowercased (NextDNS rejects uppercase).
+	// Domain is the domain name; Punycode (xn--) labels are accepted, the last one included, and Unicode must be written in Punycode. NextDNS entries cover the domain and all its subdomains, so "*.example.com" and "example.com" are the same entry (both block or allow example.com too). A leading "*." is accepted but stripped before sending, and IDs are lowercased (NextDNS rejects uppercase). When both forms appear, one entry is sent, active if either is.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:Pattern=`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$`
+	// +kubebuilder:validation:Pattern=`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$`
 	Domain string `json:"domain"`
 
 	// Active indicates if this entry is enabled

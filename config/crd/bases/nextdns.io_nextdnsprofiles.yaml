@@ -65,13 +65,15 @@ spec:
                     domain:
                       description: Domain is the domain name; Punycode (xn--) labels
                         are accepted, the last one included, and Unicode must be written
-                        in Punycode. NextDNS entries cover subdomains, so a leading
-                        "*." is accepted but stripped before sending (*.example.com
-                        is sent as example.com), and IDs are lowercased (NextDNS rejects
-                        uppercase).
+                        in Punycode. NextDNS entries cover the domain and all its
+                        subdomains, so "*.example.com" and "example.com" are the same
+                        entry (both block or allow example.com too). A leading "*."
+                        is accepted but stripped before sending, and IDs are lowercased
+                        (NextDNS rejects uppercase). When both forms appear, one entry
+                        is sent, active if either is.
                       maxLength: 253
                       minLength: 1
-                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$
+                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$
                       type: string
                     reason:
                       description: Reason documents why this domain is in the list
@@ -148,13 +150,15 @@ spec:
                     domain:
                       description: Domain is the domain name; Punycode (xn--) labels
                         are accepted, the last one included, and Unicode must be written
-                        in Punycode. NextDNS entries cover subdomains, so a leading
-                        "*." is accepted but stripped before sending (*.example.com
-                        is sent as example.com), and IDs are lowercased (NextDNS rejects
-                        uppercase).
+                        in Punycode. NextDNS entries cover the domain and all its
+                        subdomains, so "*.example.com" and "example.com" are the same
+                        entry (both block or allow example.com too). A leading "*."
+                        is accepted but stripped before sending, and IDs are lowercased
+                        (NextDNS rejects uppercase). When both forms appear, one entry
+                        is sent, active if either is.
                       maxLength: 253
                       minLength: 1
-                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$
+                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$
                       type: string
                     reason:
                       description: Reason documents why this domain is in the list
@@ -371,7 +375,8 @@ spec:
                       timezone:
                         description: Timezone is an IANA time zone name, such as Europe/Paris.
                           The operator validates it and fails the sync with a clear
-                          message if it is unknown (NextDNS accepts any string).
+                          message if it is unknown (NextDNS accepts any string). Names
+                          are case-sensitive.
                         minLength: 1
                         type: string
                     required:
@@ -1345,13 +1350,16 @@ spec:
                         domain:
                           description: Domain is the domain name; Punycode (xn--)
                             labels are accepted, the last one included, and Unicode
-                            must be written in Punycode. NextDNS entries cover subdomains,
-                            so a leading "*." is accepted but stripped before sending
-                            (*.example.com is sent as example.com), and IDs are lowercased
-                            (NextDNS rejects uppercase).
+                            must be written in Punycode. NextDNS entries cover the
+                            domain and all its subdomains, so "*.example.com" and
+                            "example.com" are the same entry (both block or allow
+                            example.com too). A leading "*." is accepted but stripped
+                            before sending, and IDs are lowercased (NextDNS rejects
+                            uppercase). When both forms appear, one entry is sent,
+                            active if either is.
                           maxLength: 253
                           minLength: 1
-                          pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$
+                          pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$
                           type: string
                         reason:
                           description: Reason documents why this domain is in the
@@ -1380,13 +1388,16 @@ spec:
                         domain:
                           description: Domain is the domain name; Punycode (xn--)
                             labels are accepted, the last one included, and Unicode
-                            must be written in Punycode. NextDNS entries cover subdomains,
-                            so a leading "*." is accepted but stripped before sending
-                            (*.example.com is sent as example.com), and IDs are lowercased
-                            (NextDNS rejects uppercase).
+                            must be written in Punycode. NextDNS entries cover the
+                            domain and all its subdomains, so "*.example.com" and
+                            "example.com" are the same entry (both block or allow
+                            example.com too). A leading "*." is accepted but stripped
+                            before sending, and IDs are lowercased (NextDNS rejects
+                            uppercase). When both forms appear, one entry is sent,
+                            active if either is.
                           maxLength: 253
                           minLength: 1
-                          pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$
+                          pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|[xX][nN]--[a-zA-Z0-9]([a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)$
                           type: string
                         reason:
                           description: Reason documents why this domain is in the
@@ -1588,7 +1599,7 @@ spec:
                             description: Timezone is an IANA time zone name, such
                               as Europe/Paris. The operator validates it and fails
                               the sync with a clear message if it is unknown (NextDNS
-                              accepts any string).
+                              accepts any string). Names are case-sensitive.
                             minLength: 1
                             type: string
                         required:

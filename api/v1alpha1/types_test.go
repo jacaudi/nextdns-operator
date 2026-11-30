@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1013,10 +1014,12 @@ func dig(m map[string]any, keys ...string) any {
 
 func TestDomainPattern(t *testing.T) {
 	re := regexp.MustCompile(DomainPattern)
-	for _, s := range []string{"xn--bcher-kva.xn--p1ai", "example.xn--p1ai", "ads.example", "*.ads.example"} {
+	for _, s := range []string{"xn--bcher-kva.xn--p1ai", "example.xn--p1ai", "ads.example", "*.ads.example",
+		"example.XN--P1AI", "example.Xn--p1ai"} {
 		assert.True(t, re.MatchString(s), s)
 	}
-	for _, s := range []string{"b\u00fccher.example", "example.b\u00fccher", "zip", "example.xn--"} {
+	for _, s := range []string{"b\u00fccher.example", "example.b\u00fccher", "zip", "example.xn--",
+		"example.xn--a-", "example.xn---", "example.xn--" + strings.Repeat("a", 60)} {
 		assert.False(t, re.MatchString(s), s)
 	}
 }
