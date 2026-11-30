@@ -37,7 +37,6 @@ spec:
     nrd: false
     ddns: false
     parking: true
-    csam: true
 
   # Privacy settings
   privacy:
