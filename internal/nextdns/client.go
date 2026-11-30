@@ -328,6 +328,9 @@ func (c *Client) SyncRewrites(ctx context.Context, profileID string, entries []R
 	// Find entries to delete (in current but not in desired)
 	currentSet := make(map[rewriteKey]bool, len(current))
 	for _, rw := range current {
+		if rw == nil {
+			continue
+		}
 		key := rewriteKey{valueOr(rw.Name, ""), valueOr(rw.Content, "")}
 		currentSet[key] = true
 		if !desired[key] {
