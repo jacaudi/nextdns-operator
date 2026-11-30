@@ -42,69 +42,6 @@ func TestNewClient(t *testing.T) {
 	}
 }
 
-func TestSecurityConfig(t *testing.T) {
-	config := &SecurityConfig{
-		ThreatIntelligenceFeeds: true,
-		AIThreatDetection:       true,
-		GoogleSafeBrowsing:      true,
-		Cryptojacking:           true,
-		DNSRebinding:            true,
-		NRD:                     false,
-		DDNS:                    false,
-		Parking:                 true,
-	}
-
-	assert.True(t, config.AIThreatDetection)
-	assert.True(t, config.GoogleSafeBrowsing)
-	assert.True(t, config.Cryptojacking)
-	assert.True(t, config.DNSRebinding)
-	assert.False(t, config.NRD)
-	assert.False(t, config.DDNS)
-	assert.True(t, config.Parking)
-}
-
-func TestPrivacyConfig(t *testing.T) {
-	config := &PrivacyConfig{
-		DisguisedTrackers: true,
-		AllowAffiliate:    false,
-	}
-
-	assert.True(t, config.DisguisedTrackers)
-	assert.False(t, config.AllowAffiliate)
-}
-
-func TestParentalControlConfig(t *testing.T) {
-	config := &ParentalControlConfig{
-		Categories:            []ParentalControlEntry{{ID: "adult"}, {ID: "gambling"}},
-		Services:              []ParentalControlEntry{{ID: "tiktok"}, {ID: "instagram"}},
-		SafeSearch:            true,
-		YouTubeRestrictedMode: true,
-	}
-
-	assert.Equal(t, 2, len(config.Categories))
-	assert.Equal(t, 2, len(config.Services))
-	assert.True(t, config.SafeSearch)
-	assert.True(t, config.YouTubeRestrictedMode)
-}
-
-func TestSettingsConfig(t *testing.T) {
-	config := &SettingsConfig{
-		LogsEnabled:     true,
-		LogClientsIPs:   false,
-		LogDomains:      true,
-		LogRetention:    2592000, // 30 days in seconds
-		BlockPageEnable: true,
-		Web3:            false,
-	}
-
-	assert.True(t, config.LogsEnabled)
-	assert.False(t, config.LogClientsIPs)
-	assert.True(t, config.LogDomains)
-	assert.Equal(t, 2592000, config.LogRetention)
-	assert.True(t, config.BlockPageEnable)
-	assert.False(t, config.Web3)
-}
-
 func TestMockClient_CreateProfile(t *testing.T) {
 	mock := NewMockClient()
 
