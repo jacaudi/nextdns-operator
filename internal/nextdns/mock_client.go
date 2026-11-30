@@ -158,7 +158,7 @@ func (m *MockClient) GetProfile(ctx context.Context, profileID string) (*nextdns
 
 	profile, exists := m.Profiles[profileID]
 	if !exists {
-		return nil, fmt.Errorf("profile not found: %s", profileID)
+		return nil, fmt.Errorf("profile %s: %w", profileID, nextdns.ErrNotFound)
 	}
 
 	return profile, nil
