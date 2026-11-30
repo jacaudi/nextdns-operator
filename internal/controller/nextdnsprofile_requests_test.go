@@ -352,6 +352,13 @@ func TestReconcileRequestBodies(t *testing.T) {
 			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"zip"}},
 			remoteDenylist: remoteWithZip, wantApplied: []string{"tk", "xyz"},
 		},
+		// First sync of a TLD-only profile against an empty remote denylist: the
+		// real SDK decodes {"data":[]} as an empty list, which must pass the
+		// empty-response guard and lead to a PUT of the TLD piece.
+		{
+			name: "tld-only-empty-remote", spec: tldOnlySpec(), statusID: fakeProfileID,
+			remoteDenylist: `[]`, wantApplied: []string{"tk", "xyz"},
+		},
 		// Inline domains manage the domain piece: no read, the remote domains are replaced.
 		{
 			name: "tld-and-domains", statusID: fakeProfileID,
