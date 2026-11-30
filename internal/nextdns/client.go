@@ -3,6 +3,7 @@ package nextdns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -335,7 +336,8 @@ func (c *Client) SyncRewrites(ctx context.Context, profileID string, entries []R
 		currentSet[key] = true
 		if !desired[key] {
 			deleteReq := &nextdns.DeleteRewritesRequest{ProfileID: profileID, ID: rw.ID}
-			if err := c.client.Rewrites.Delete(ctx, deleteReq); err != nil {
+			// A 404 means the rewrite was removed since the list: already gone.
+			if err := c.client.Rewrites.Delete(ctx, deleteReq); err != nil && !errors.Is(err, nextdns.ErrNotFound) {
 				metrics.RecordAPIRequest("SyncRewrites", time.Since(start).Seconds(), false)
 				return fmt.Errorf("failed to delete rewrite %s: %w", valueOr(rw.Name, ""), err)
 			}

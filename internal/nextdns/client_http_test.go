@@ -263,3 +263,23 @@ func TestClientSyncRewrites_NilElementSkipped(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, httpCall{Method: http.MethodDelete, Path: "/profiles/p1/rewrites/r1"}, got[1])
 }
+
+// A rewrite removed in the dashboard between the list and the delete is
+// already gone: the 404 on its delete is not a failure.
+func TestClientSyncRewrites_DeleteOfVanishedRewriteSucceeds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"data":[{"id":"r1","name":"old.example","content":"1.2.3.4"}]}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"errors":[{"code":"notFound"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient("k", WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	assert.NoError(t, c.SyncRewrites(t.Context(), "p1", nil))
+}
