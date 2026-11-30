@@ -38,6 +38,10 @@ type SecretKeySelector struct {
 	Key string `json:"key,omitempty"`
 }
 
+// DomainPattern must equal the Pattern marker on DomainEntry.Domain;
+// TestPatternConstantsMatchCRDs enforces it.
+const DomainPattern = `^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`
+
 // DomainEntry represents a domain in allow/deny lists
 type DomainEntry struct {
 	// Domain is the domain name (supports wildcards like *.example.com)

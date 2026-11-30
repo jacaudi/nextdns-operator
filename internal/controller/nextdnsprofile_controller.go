@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -229,7 +230,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	profile.Status.AggregatedCounts = &nextdnsv1alpha1.AggregatedCounts{
 		AllowlistDomains: len(resolvedLists.Allowlist),
 		DenylistDomains:  len(resolvedLists.Denylist),
-		BlockedTLDs:      len(resolvedLists.TLDs),
+		BlockedTLDs:      countActiveEntries(resolvedLists.TLDs),
 	}
 	profile.Status.ReferencedResources = resolvedLists.ResourceStatus
 
@@ -377,8 +378,32 @@ func (r *NextDNSProfileReconciler) getAPIKey(ctx context.Context, profile *nextd
 type ResolvedLists struct {
 	Allowlist      []nextdns.DomainEntry
 	Denylist       []nextdns.DomainEntry
-	TLDs           []string // TLDs stay as strings - NextDNS API doesn't support active field for TLDs
+	TLDs           []nextdns.DomainEntry // every TLD entry; inactive ones have Active=false
 	ResourceStatus *nextdnsv1alpha1.ReferencedResources
+}
+
+var (
+	domainRe = regexp.MustCompile(nextdnsv1alpha1.DomainPattern)
+	tldRe    = regexp.MustCompile(nextdnsv1alpha1.TLDPattern)
+)
+
+// isSuggestableDomain reports whether id passes the CRD pattern for
+// spec.allowlist/denylist domains.
+func isSuggestableDomain(id string) bool { return domainRe.MatchString(id) }
+
+// isSingleLabelTLD reports whether id is a bare TLD that spec.blockedTLDs
+// (the NextDNSTLDList pattern) can express.
+func isSingleLabelTLD(id string) bool { return !strings.Contains(id, ".") && tldRe.MatchString(id) }
+
+// countActiveEntries counts the entries with Active set.
+func countActiveEntries(entries []nextdns.DomainEntry) int {
+	n := 0
+	for _, e := range entries {
+		if e.Active {
+			n++
+		}
+	}
+	return n
 }
 
 // resolveListReferences resolves all list references and merges with inline lists
@@ -386,7 +411,7 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 	resolved := &ResolvedLists{
 		Allowlist: make([]nextdns.DomainEntry, 0),
 		Denylist:  make([]nextdns.DomainEntry, 0),
-		TLDs:      make([]string, 0),
+		TLDs:      make([]nextdns.DomainEntry, 0),
 		ResourceStatus: &nextdnsv1alpha1.ReferencedResources{
 			Allowlists: make([]nextdnsv1alpha1.ReferencedResourceStatus, 0),
 			Denylists:  make([]nextdnsv1alpha1.ReferencedResourceStatus, 0),
@@ -490,8 +515,9 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 
 		count := 0
 		for _, entry := range tldList.Spec.TLDs {
-			if entry.Active == nil || *entry.Active {
-				resolved.TLDs = append(resolved.TLDs, entry.TLD)
+			active := entry.Active == nil || *entry.Active
+			resolved.TLDs = append(resolved.TLDs, nextdns.DomainEntry{Domain: entry.TLD, Active: active})
+			if active {
 				count++
 			}
 		}
@@ -706,9 +732,9 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 	}
 
-	// Sync denylist
-	if len(lists.Denylist) > 0 {
-		if err := ndClient.SyncDenylist(ctx, profileID, lists.Denylist); err != nil {
+	// Sync denylist; TLD list entries ride along as denylist entries.
+	if denylist := denylistWithTLDs(lists.Denylist, lists.TLDs); len(denylist) > 0 {
+		if err := ndClient.SyncDenylist(ctx, profileID, denylist); err != nil {
 			return fmt.Errorf("failed to sync denylist: %w", err)
 		}
 	}
@@ -717,13 +743,6 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 	if len(lists.Allowlist) > 0 {
 		if err := ndClient.SyncAllowlist(ctx, profileID, lists.Allowlist); err != nil {
 			return fmt.Errorf("failed to sync allowlist: %w", err)
-		}
-	}
-
-	// Sync TLDs
-	if len(lists.TLDs) > 0 {
-		if err := ndClient.SyncSecurityTLDs(ctx, profileID, lists.TLDs); err != nil {
-			return fmt.Errorf("failed to sync TLDs: %w", err)
 		}
 	}
 
@@ -939,10 +958,15 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get denylist: %w", err)
 	}
 	for _, d := range denylist {
+		active := boolValue(d.Active, false)
 		observed.Denylist = append(observed.Denylist, nextdnsv1alpha1.ObservedDomainEntry{
 			Domain: d.ID,
-			Active: boolValue(d.Active, false),
+			Active: active,
 		})
+		// TLD blocks live in the denylist as bare labels.
+		if active && isSingleLabelTLD(d.ID) {
+			observed.BlockedTLDs = append(observed.BlockedTLDs, d.ID)
+		}
 	}
 
 	// Get allowlist
@@ -955,15 +979,6 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 			Domain: a.ID,
 			Active: boolValue(a.Active, false),
 		})
-	}
-
-	// Get blocked TLDs
-	tlds, err := ndClient.GetSecurityTLDs(ctx, profileID)
-	if err != nil {
-		return nil, "", nil, fmt.Errorf("failed to get security TLDs: %w", err)
-	}
-	for _, tld := range tlds {
-		observed.BlockedTLDs = append(observed.BlockedTLDs, tld.ID)
 	}
 
 	// Get settings
@@ -1100,18 +1115,25 @@ func buildSuggestedSpec(observed *nextdnsv1alpha1.ObservedConfig) *nextdnsv1alph
 		}
 	}
 
-	// Denylist/Allowlist: Active bool -> *bool
+	// Denylist/Allowlist: Active bool -> *bool. Entries the spec's domain
+	// pattern rejects (bare TLDs, punycode TLDs, underscores) are left out so
+	// the suggested spec always passes CRD validation; denylisted TLDs are
+	// surfaced through BlockedTLDs instead.
 	for _, d := range observed.Denylist {
-		suggested.Denylist = append(suggested.Denylist, nextdnsv1alpha1.DomainEntry{
-			Domain: d.Domain,
-			Active: new(d.Active),
-		})
+		if isSuggestableDomain(d.Domain) {
+			suggested.Denylist = append(suggested.Denylist, nextdnsv1alpha1.DomainEntry{
+				Domain: d.Domain,
+				Active: new(d.Active),
+			})
+		}
 	}
 	for _, a := range observed.Allowlist {
-		suggested.Allowlist = append(suggested.Allowlist, nextdnsv1alpha1.DomainEntry{
-			Domain: a.Domain,
-			Active: new(a.Active),
-		})
+		if isSuggestableDomain(a.Domain) {
+			suggested.Allowlist = append(suggested.Allowlist, nextdnsv1alpha1.DomainEntry{
+				Domain: a.Domain,
+				Active: new(a.Active),
+			})
+		}
 	}
 
 	// Rewrites: ObservedRewriteEntry (Name/Content) -> RewriteEntry (From/To)

@@ -4,6 +4,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// TLDPattern must equal the Pattern marker on TLDEntry.TLD;
+// TestPatternConstantsMatchCRDs enforces it.
+const TLDPattern = `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`
+
 // TLDEntry represents a TLD in the block list
 type TLDEntry struct {
 	// TLD is the top-level domain (without the dot)

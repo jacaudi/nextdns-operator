@@ -1,11 +1,14 @@
 package v1alpha1
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 )
 
 func TestResourceReference(t *testing.T) {
@@ -857,4 +860,57 @@ func TestDeepCopy_NilReceiver(t *testing.T) {
 
 	var nilLogs *LogsSpec
 	assert.Nil(t, nilLogs.DeepCopy())
+}
+
+// TestPatternConstantsMatchCRDs keeps the Go copies of the CRD pattern markers
+// in step with the generated CRDs.
+func TestPatternConstantsMatchCRDs(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		path []string // under spec.versions[0].schema.openAPIV3Schema
+		want string
+	}{
+		{
+			name: "DomainPattern",
+			file: "nextdns.io_nextdnsprofiles.yaml",
+			path: []string{"properties", "spec", "properties", "denylist", "items", "properties", "domain", "pattern"},
+			want: DomainPattern,
+		},
+		{
+			name: "TLDPattern",
+			file: "nextdns.io_nextdnstldlists.yaml",
+			path: []string{"properties", "spec", "properties", "tlds", "items", "properties", "tld", "pattern"},
+			want: TLDPattern,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", tt.file))
+			require.NoError(t, err)
+
+			var crd map[string]any
+			require.NoError(t, yaml.Unmarshal(raw, &crd))
+
+			versions, ok := dig(crd, "spec", "versions").([]any)
+			require.True(t, ok, "spec.versions")
+			require.NotEmpty(t, versions)
+			node := dig(versions[0].(map[string]any), append([]string{"schema", "openAPIV3Schema"}, tt.path...)...)
+			assert.Equal(t, tt.want, node)
+		})
+	}
+}
+
+// dig walks nested maps and returns nil when a key is missing.
+func dig(m map[string]any, keys ...string) any {
+	var cur any = m
+	for _, k := range keys {
+		next, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = next[k]
+	}
+	return cur
 }
