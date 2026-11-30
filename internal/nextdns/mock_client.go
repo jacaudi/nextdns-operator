@@ -220,6 +220,19 @@ func (m *MockClient) UpdateSecurity(ctx context.Context, profileID string, confi
 		NRD:                     new(config.NRD),
 		DDNS:                    new(config.DDNS),
 		Parking:                 new(config.Parking),
+
+		HighRiskTLDs:                    config.HighRiskTLDs,
+		NewlyActiveDomains:              config.NewlyActiveDomains,
+		AlgorithmicallyGeneratedDomains: config.AlgorithmicallyGeneratedDomains,
+		FreeHostingDomains:              config.FreeHostingDomains,
+		TunnelingEndpoints:              config.TunnelingEndpoints,
+		DataDropServices:                config.DataDropServices,
+		ResidentialHosting:              config.ResidentialHosting,
+		UntrustedCertificates:           config.UntrustedCertificates,
+		FastFluxNetworks:                config.FastFluxNetworks,
+		DNSDataExfiltration:             config.DNSDataExfiltration,
+		DNSPayloadDelivery:              config.DNSPayloadDelivery,
+		DecentralizedWebGateways:        config.DecentralizedWebGateways,
 	}
 
 	return nil
@@ -259,6 +272,7 @@ func (m *MockClient) UpdatePrivacy(ctx context.Context, profileID string, config
 	m.Privacy[profileID] = &nextdns.Privacy{
 		DisguisedTrackers: new(config.DisguisedTrackers),
 		AllowAffiliate:    new(config.AllowAffiliate),
+		RotatingAdDomains: config.RotatingAdDomains,
 	}
 
 	return nil
@@ -338,18 +352,21 @@ func (m *MockClient) UpdateParentalControl(ctx context.Context, profileID string
 		YoutubeRestrictedMode: new(config.YouTubeRestrictedMode),
 		BlockBypass:           new(config.BlockBypass),
 	}
+	if config.Recreation != nil {
+		m.ParentalControl[profileID].Recreation = config.Recreation.sdkRecreation()
+	}
 
 	// Store categories
 	var cats []*nextdns.ParentalControlCategoryEntry
 	for _, c := range config.Categories {
-		cats = append(cats, &nextdns.ParentalControlCategoryEntry{ID: c, Active: new(true)})
+		cats = append(cats, &nextdns.ParentalControlCategoryEntry{ID: c.ID, Active: new(true), Recreation: new(c.Recreation)})
 	}
 	m.ParentalControlCategories[profileID] = cats
 
 	// Store services
 	var svcs []*nextdns.ParentalControlServiceEntry
 	for _, s := range config.Services {
-		svcs = append(svcs, &nextdns.ParentalControlServiceEntry{ID: s, Active: new(true)})
+		svcs = append(svcs, &nextdns.ParentalControlServiceEntry{ID: s.ID, Active: new(true), Recreation: new(s.Recreation)})
 	}
 	m.ParentalControlServices[profileID] = svcs
 

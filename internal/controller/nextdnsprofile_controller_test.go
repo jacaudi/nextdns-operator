@@ -3150,9 +3150,6 @@ func TestBuildSuggestedSpec(t *testing.T) {
 			GoogleSafeBrowsing:      true,
 			Cryptojacking:           false,
 			DNSRebinding:            true,
-			IDNHomographs:           true,
-			Typosquatting:           true,
-			DGA:                     true,
 			NRD:                     false,
 			DDNS:                    false,
 			Parking:                 true,
@@ -3217,9 +3214,9 @@ func TestBuildSuggestedSpec(t *testing.T) {
 	assert.Equal(t, new(true), suggested.Security.GoogleSafeBrowsing)
 	assert.Equal(t, new(false), suggested.Security.Cryptojacking)
 	assert.Equal(t, new(true), suggested.Security.DNSRebinding)
-	assert.Equal(t, new(true), suggested.Security.IDNHomographs)
-	assert.Equal(t, new(true), suggested.Security.Typosquatting)
-	assert.Equal(t, new(true), suggested.Security.DGA)
+	assert.Nil(t, suggested.Security.IDNHomographs)
+	assert.Nil(t, suggested.Security.Typosquatting)
+	assert.Nil(t, suggested.Security.DGA)
 	assert.Equal(t, new(false), suggested.Security.NRD)
 	assert.Equal(t, new(false), suggested.Security.DDNS)
 	assert.Equal(t, new(true), suggested.Security.Parking)
@@ -3991,9 +3988,6 @@ func TestReadFullProfile_NilPointerReads(t *testing.T) {
 	assert.False(t, sec.GoogleSafeBrowsing)
 	assert.False(t, sec.Cryptojacking)
 	assert.False(t, sec.DNSRebinding)
-	assert.False(t, sec.IDNHomographs)
-	assert.False(t, sec.Typosquatting)
-	assert.False(t, sec.DGA)
 	assert.False(t, sec.NRD)
 	assert.False(t, sec.DDNS)
 	assert.False(t, sec.Parking)
@@ -4124,4 +4118,146 @@ func TestReadFullProfile_TLDsAndUnsuggestableEntries(t *testing.T) {
 	assert.Equal(t, []string{"zip"}, suggested.BlockedTLDs)
 	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "bad.example", Active: new(true)}}, suggested.Denylist)
 	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example", Active: new(true)}}, suggested.Allowlist)
+}
+
+func TestSyncWithNextDNS_RecreationFlagsFromSpec(t *testing.T) {
+	scheme := newTestScheme()
+	mock := nextdns.NewMockClient()
+	profile := &nextdnsv1alpha1.NextDNSProfile{
+		ObjectMeta: metav1.ObjectMeta{Name: "rec", Namespace: "default"},
+		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
+			Name: "Rec",
+			ParentalControl: &nextdnsv1alpha1.ParentalControlSpec{
+				Categories: []nextdnsv1alpha1.CategoryEntry{{ID: "gambling", Recreation: new(true)}, {ID: "porn"}},
+				Services:   []nextdnsv1alpha1.ServiceEntry{{ID: "tiktok", Recreation: new(true)}, {ID: "fortnite"}},
+			},
+		},
+		Status: nextdnsv1alpha1.NextDNSProfileStatus{ProfileID: "existing-id"},
+	}
+	mock.SetProfile("existing-id", "Rec", "fp")
+	r := &NextDNSProfileReconciler{
+		Client:        fake.NewClientBuilder().WithScheme(scheme).WithObjects(profile).Build(),
+		Scheme:        scheme,
+		ClientFactory: func(string) (nextdns.ClientInterface, error) { return mock, nil },
+	}
+
+	require.NoError(t, r.syncWithNextDNS(t.Context(), profile, "k", &ResolvedLists{}))
+
+	var cfg *nextdns.ParentalControlConfig
+	for _, c := range mock.Calls {
+		if c.Method == "UpdateParentalControl" {
+			cfg = c.Args[1].(*nextdns.ParentalControlConfig)
+		}
+	}
+	require.NotNil(t, cfg)
+	assert.Equal(t, []nextdns.ParentalControlEntry{{ID: "gambling", Recreation: true}, {ID: "porn"}}, cfg.Categories)
+	assert.Equal(t, []nextdns.ParentalControlEntry{{ID: "tiktok", Recreation: true}, {ID: "fortnite"}}, cfg.Services)
+	assert.Nil(t, cfg.Recreation)
+}
+
+func TestResolveCSAM(t *testing.T) {
+	tests := []struct {
+		name string
+		spec nextdnsv1alpha1.NextDNSProfileSpec
+		want *bool
+	}{
+		{"settings false beats security true", nextdnsv1alpha1.NextDNSProfileSpec{
+			Settings: &nextdnsv1alpha1.SettingsSpec{CSAM: new(false)},
+			Security: &nextdnsv1alpha1.SecuritySpec{CSAM: new(true)},
+		}, new(false)},
+		{"security false when settings nil", nextdnsv1alpha1.NextDNSProfileSpec{
+			Settings: &nextdnsv1alpha1.SettingsSpec{},
+			Security: &nextdnsv1alpha1.SecuritySpec{CSAM: new(false)},
+		}, new(false)},
+		{"settings true without security", nextdnsv1alpha1.NextDNSProfileSpec{
+			Settings: &nextdnsv1alpha1.SettingsSpec{CSAM: new(true)},
+		}, new(true)},
+		{"empty settings without security", nextdnsv1alpha1.NextDNSProfileSpec{
+			Settings: &nextdnsv1alpha1.SettingsSpec{},
+		}, nil},
+		{"neither", nextdnsv1alpha1.NextDNSProfileSpec{}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, resolveCSAM(&tt.spec))
+		})
+	}
+}
+
+func TestSuggestedRecreation(t *testing.T) {
+	iv := func(s, e string) *nextdnsv1alpha1.ObservedRecreationInterval {
+		return &nextdnsv1alpha1.ObservedRecreationInterval{Start: s, End: e}
+	}
+	obs := func(tz string, t *nextdnsv1alpha1.ObservedRecreationTimes) *nextdnsv1alpha1.ObservedRecreation {
+		return &nextdnsv1alpha1.ObservedRecreation{Timezone: tz, Times: t}
+	}
+	tests := []struct {
+		name string
+		in   *nextdnsv1alpha1.ObservedRecreation
+		want *nextdnsv1alpha1.RecreationSpec
+	}{
+		{"nil", nil, nil},
+		{"empty timezone", obs("", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("18:00:00", "20:00:00")}), nil},
+		{"no times", obs("Europe/Paris", nil), nil},
+		{"no days", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{}), nil},
+		{"no seconds", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("18:00", "20:00")}), nil},
+		{"hour 24", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("24:00:00", "20:00:00")}), nil},
+		{"valid", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{
+			Monday: iv("18:00:00", "20:00:00"), Saturday: iv("09:00:00", "21:30:00"),
+		}), &nextdnsv1alpha1.RecreationSpec{
+			Timezone: "Europe/Paris",
+			Times: nextdnsv1alpha1.RecreationTimes{
+				Monday:   &nextdnsv1alpha1.RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+				Saturday: &nextdnsv1alpha1.RecreationInterval{Start: "09:00:00", End: "21:30:00"},
+			},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, suggestedRecreation(tt.in))
+		})
+	}
+}
+
+func TestReadFullProfile_NewFields(t *testing.T) {
+	mock := nextdns.NewMockClient()
+	mock.SetProfile("abc123", "New", "fp")
+	mock.Security["abc123"] = &sdknextdns.Security{HighRiskTLDs: new(true), DNSPayloadDelivery: new(true)}
+	mock.Privacy["abc123"] = &sdknextdns.Privacy{RotatingAdDomains: new(true)}
+	mock.Settings["abc123"] = &sdknextdns.Settings{CSAM: new(false)}
+	mock.ParentalControlServices["abc123"] = []*sdknextdns.ParentalControlServiceEntry{
+		{ID: "tiktok", Active: new(true), Recreation: new(true)},
+	}
+	mock.ParentalControl["abc123"] = &sdknextdns.ParentalControl{Recreation: &sdknextdns.ParentalControlRecreation{
+		Timezone: new("Europe/Paris"),
+		Times: &sdknextdns.ParentalControlRecreationTimes{
+			Monday: &sdknextdns.ParentalControlRecreationInterval{Start: new("18:00:00"), End: new("20:00:00")},
+		},
+	}}
+
+	r := &NextDNSProfileReconciler{}
+	observed, _, _, err := r.readFullProfile(t.Context(), mock, "abc123")
+	require.NoError(t, err)
+
+	assert.True(t, observed.Security.HighRiskTLDs)
+	assert.True(t, observed.Security.DNSPayloadDelivery)
+	assert.False(t, observed.Security.FastFluxNetworks)
+	assert.False(t, observed.Security.CSAM)
+	assert.False(t, observed.Settings.CSAM)
+	assert.True(t, observed.Privacy.RotatingAdDomains)
+	require.Len(t, observed.ParentalControl.Services, 1)
+	assert.True(t, observed.ParentalControl.Services[0].Recreation)
+
+	s := buildSuggestedSpec(observed)
+	assert.Equal(t, new(true), s.Security.HighRiskTLDs)
+	assert.Equal(t, new(false), s.Security.FastFluxNetworks)
+	assert.Nil(t, s.Security.IDNHomographs)
+	assert.Nil(t, s.Security.Typosquatting)
+	assert.Nil(t, s.Security.DGA)
+	assert.Equal(t, new(false), s.Security.CSAM)
+	assert.Equal(t, new(false), s.Settings.CSAM)
+	assert.Equal(t, new(true), s.Privacy.RotatingAdDomains)
+	assert.Equal(t, new(true), s.ParentalControl.Services[0].Recreation)
+	require.NotNil(t, s.ParentalControl.Recreation)
+	assert.Equal(t, "Europe/Paris", s.ParentalControl.Recreation.Timezone)
 }

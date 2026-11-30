@@ -75,8 +75,8 @@ func TestPrivacyConfig(t *testing.T) {
 
 func TestParentalControlConfig(t *testing.T) {
 	config := &ParentalControlConfig{
-		Categories:            []string{"adult", "gambling"},
-		Services:              []string{"tiktok", "instagram"},
+		Categories:            []ParentalControlEntry{{ID: "adult"}, {ID: "gambling"}},
+		Services:              []ParentalControlEntry{{ID: "tiktok"}, {ID: "instagram"}},
 		SafeSearch:            true,
 		YouTubeRestrictedMode: true,
 	}
@@ -282,8 +282,8 @@ func TestMockClient_UpdateParentalControl(t *testing.T) {
 	mock := NewMockClient()
 
 	config := &ParentalControlConfig{
-		Categories:            []string{"adult", "gambling"},
-		Services:              []string{"tiktok"},
+		Categories:            []ParentalControlEntry{{ID: "adult"}, {ID: "gambling"}},
+		Services:              []ParentalControlEntry{{ID: "tiktok"}},
 		SafeSearch:            true,
 		YouTubeRestrictedMode: false,
 	}
@@ -491,8 +491,8 @@ func TestMockClient_GetParentalControl(t *testing.T) {
 	config := &ParentalControlConfig{
 		SafeSearch:            true,
 		YouTubeRestrictedMode: true,
-		Categories:            []string{"adult"},
-		Services:              []string{"tiktok"},
+		Categories:            []ParentalControlEntry{{ID: "adult"}},
+		Services:              []ParentalControlEntry{{ID: "tiktok"}},
 	}
 	err = mock.UpdateParentalControl(context.Background(), "profile-1", config)
 	require.NoError(t, err)

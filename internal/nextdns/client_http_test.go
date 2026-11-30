@@ -126,3 +126,61 @@ func TestClientSyncRewrites_NilFieldsNoPanic(t *testing.T) {
 	assert.Equal(t, httpCall{Method: http.MethodGet, Path: "/profiles/p1/rewrites"}, got[0])
 	assert.Equal(t, httpCall{Method: http.MethodDelete, Path: "/profiles/p1/rewrites/r1"}, got[1])
 }
+
+func TestClientUpdateParentalControl_Recreation(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	cfg := &ParentalControlConfig{
+		Categories: []ParentalControlEntry{{ID: "gambling", Recreation: true}},
+		Services:   []ParentalControlEntry{{ID: "tiktok", Recreation: false}},
+		Recreation: &RecreationConfig{
+			Timezone: "Europe/Paris",
+			Monday:   &RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+		},
+	}
+	require.NoError(t, c.UpdateParentalControl(t.Context(), "p1", cfg))
+
+	got := requests()
+	require.Len(t, got, 3)
+	assert.Equal(t, http.MethodPatch, got[0].Method)
+	assert.Equal(t, "/profiles/p1/parentalControl", got[0].Path)
+	assert.JSONEq(t, `{"recreation":{"times":{"monday":{"start":"18:00:00","end":"20:00:00"}},"timezone":"Europe/Paris"},"safeSearch":false,"youtubeRestrictedMode":false,"blockBypass":false}`, got[0].Body)
+	assert.Equal(t, http.MethodPut, got[1].Method)
+	assert.Equal(t, "/profiles/p1/parentalControl/categories", got[1].Path)
+	assert.JSONEq(t, `[{"id":"gambling","active":true,"recreation":true}]`, got[1].Body)
+	assert.Equal(t, http.MethodPut, got[2].Method)
+	assert.Equal(t, "/profiles/p1/parentalControl/services", got[2].Path)
+	assert.JSONEq(t, `[{"id":"tiktok","active":true,"recreation":false}]`, got[2].Body)
+}
+
+func TestClientUpdateParentalControl_NoRecreationKey(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	require.NoError(t, c.UpdateParentalControl(t.Context(), "p1", &ParentalControlConfig{}))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.NotContains(t, got[0].Body, "recreation")
+}
+
+func TestClientUpdateSecurity_OptionalTogglesPassThrough(t *testing.T) {
+	c, requests := newRecordingClient(t, nil)
+
+	cfg := &SecurityConfig{HighRiskTLDs: new(true), FastFluxNetworks: new(false)}
+	require.NoError(t, c.UpdateSecurity(t.Context(), "p1", cfg))
+
+	got := requests()
+	require.Len(t, got, 1)
+	assert.JSONEq(t, `{
+		"threatIntelligenceFeeds":false,
+		"aiThreatDetection":false,
+		"googleSafeBrowsing":false,
+		"cryptojacking":false,
+		"dnsRebinding":false,
+		"nrd":false,
+		"ddns":false,
+		"parking":false,
+		"highRiskTlds":true,
+		"fastFluxNetworks":false
+	}`, got[0].Body)
+}
