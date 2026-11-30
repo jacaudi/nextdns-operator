@@ -223,6 +223,8 @@ spec:
                   recreation:
                     description: |-
                       Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
+                      When set, it replaces the remote schedule: a day left out here is removed remotely, while the
+                      category and service recreation flags are kept.
                       The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
                     properties:
                       times:
@@ -1386,6 +1388,8 @@ spec:
                       recreation:
                         description: |-
                           Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
+                          When set, it replaces the remote schedule: a day left out here is removed remotely, while the
+                          category and service recreation flags are kept.
                           The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
                         properties:
                           times:

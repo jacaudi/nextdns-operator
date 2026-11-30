@@ -80,7 +80,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `safeSearch` | *bool | `false` | Enforce safe search on search engines |
 | `youtubeRestrictedMode` | *bool | `false` | Enforce YouTube restricted mode |
 | `blockBypass` | *bool | `false` | Prevent bypassing parental controls |
-| `recreation` | RecreationSpec | | Weekly recreation schedule (see below). Omitting it leaves the remote schedule unchanged; it cannot be cleared through the CRD |
+| `recreation` | RecreationSpec | | Weekly recreation schedule (see below). Omitting it leaves the remote schedule unchanged. When set, it replaces the remote schedule: a day left out is removed remotely, and category/service `recreation` flags are kept. It cannot be cleared through the CRD |
 
 Each `CategoryEntry` has:
 
