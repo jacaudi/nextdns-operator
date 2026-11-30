@@ -515,7 +515,8 @@ func TestMockClient_GetDenylist(t *testing.T) {
 	// Test getting denylist when empty
 	denylist, err := mock.GetDenylist(context.Background(), "profile-1")
 	require.NoError(t, err)
-	assert.Nil(t, denylist)
+	assert.NotNil(t, denylist)
+	assert.Empty(t, denylist)
 
 	// Sync some domains
 	err = mock.SyncDenylist(context.Background(), "profile-1", []DomainEntry{
