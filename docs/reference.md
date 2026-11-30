@@ -65,8 +65,8 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `blocklists` | BlocklistEntry[] | | Ad/tracker blocklists (`id` required, `active` defaults to `true`) |
-| `natives` | NativeEntry[] | | Native tracking protection per vendor (`id` required, `active` defaults to `true`) |
+| `blocklists` | BlocklistEntry[] | | Ad/tracker blocklists (`id` required, `active` defaults to `true`). Omitting the field leaves the remote list unchanged; when set, only active entries are sent and replace the remote list, so an empty list, or one whose entries are all inactive, clears it |
+| `natives` | NativeEntry[] | | Native tracking protection per vendor (`id` required, `active` defaults to `true`). Omitting the field leaves the remote list unchanged; when set, only active entries are sent and replace the remote list, so an empty list, or one whose entries are all inactive, clears it |
 | `disguisedTrackers` | *bool | `true` | Block CNAME-cloaked trackers |
 | `allowAffiliate` | *bool | `false` | Allow affiliate & tracking links |
 | `rotatingAdDomains` | *bool | — | Block ad domains that rotate frequently. Unset leaves the NextDNS value unchanged. |
@@ -75,8 +75,8 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `categories` | CategoryEntry[] | | Content categories to block (`id` required, `active` defaults to `true`) |
-| `services` | ServiceEntry[] | | Specific services to block (`id` required, `active` defaults to `true`, `recreation` defaults to `false`) |
+| `categories` | CategoryEntry[] | | Content categories to block (`id` required, `active` defaults to `true`). Omitting the field leaves the remote list unchanged; when set, only active entries are sent and replace the remote list, so an empty list, or one whose entries are all inactive, clears it |
+| `services` | ServiceEntry[] | | Specific services to block (`id` required, `active` defaults to `true`, `recreation` defaults to `false`). Omitting the field leaves the remote list unchanged; when set, only active entries are sent and replace the remote list, so an empty list, or one whose entries are all inactive, clears it |
 | `safeSearch` | *bool | `false` | Enforce safe search on search engines |
 | `youtubeRestrictedMode` | *bool | `false` | Enforce YouTube restricted mode |
 | `blockBypass` | *bool | `false` | Prevent bypassing parental controls |
