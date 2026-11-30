@@ -134,6 +134,7 @@ func (f *fakeNextDNS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // fullSpec sets every field the operator writes to NextDNS. Booleans differ
 // from their operator defaults where they can, and every list carries an
 // inactive entry, so each mapping and each filter shows up in the body.
+// settings.csam is the opposite of security.csam, to show precedence.
 func fullSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 	return nextdnsv1alpha1.NextDNSProfileSpec{
 		Name:           "Baseline Profile",
@@ -162,6 +163,19 @@ func fullSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 			DDNS:                    new(true),
 			Parking:                 new(false),
 			CSAM:                    new(true),
+
+			HighRiskTLDs:                    new(true),
+			NewlyActiveDomains:              new(false),
+			AlgorithmicallyGeneratedDomains: new(true),
+			FreeHostingDomains:              new(false),
+			TunnelingEndpoints:              new(true),
+			DataDropServices:                new(false),
+			ResidentialHosting:              new(true),
+			UntrustedCertificates:           new(false),
+			FastFluxNetworks:                new(true),
+			DNSDataExfiltration:             new(false),
+			DNSPayloadDelivery:              new(true),
+			DecentralizedWebGateways:        new(false),
 		},
 		Privacy: &nextdnsv1alpha1.PrivacySpec{
 			Blocklists: []nextdnsv1alpha1.BlocklistEntry{
@@ -176,6 +190,7 @@ func fullSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 			},
 			DisguisedTrackers: new(false),
 			AllowAffiliate:    new(true),
+			RotatingAdDomains: new(true),
 		},
 		ParentalControl: &nextdnsv1alpha1.ParentalControlSpec{
 			Categories: []nextdnsv1alpha1.CategoryEntry{
@@ -186,11 +201,18 @@ func fullSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 			Services: []nextdnsv1alpha1.ServiceEntry{
 				{ID: "tiktok"},
 				{ID: "fortnite", Active: new(false)},
-				{ID: "instagram", Active: new(true)},
+				{ID: "instagram", Active: new(true), Recreation: new(true)},
 			},
 			SafeSearch:            new(true),
 			YouTubeRestrictedMode: new(true),
 			BlockBypass:           new(true),
+			Recreation: &nextdnsv1alpha1.RecreationSpec{
+				Timezone: "Europe/Paris",
+				Times: nextdnsv1alpha1.RecreationTimes{
+					Monday:   &nextdnsv1alpha1.RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+					Saturday: &nextdnsv1alpha1.RecreationInterval{Start: "09:00:00", End: "21:30:00"},
+				},
+			},
 		},
 		Rewrites: []nextdnsv1alpha1.RewriteEntry{
 			{From: "router.lan", To: "192.168.1.1"},
@@ -213,6 +235,7 @@ func fullSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 			},
 			Web3: new(true),
 			BAV:  new(true),
+			CSAM: new(false),
 		},
 	}
 }

@@ -50,21 +50,79 @@ type SecurityConfig struct {
 	NRD                     bool
 	DDNS                    bool
 	Parking                 bool
+	// The toggles below are nil when the spec leaves them unset: nil is not
+	// sent, so NextDNS keeps its value.
+	HighRiskTLDs                    *bool
+	NewlyActiveDomains              *bool
+	AlgorithmicallyGeneratedDomains *bool
+	FreeHostingDomains              *bool
+	TunnelingEndpoints              *bool
+	DataDropServices                *bool
+	ResidentialHosting              *bool
+	UntrustedCertificates           *bool
+	FastFluxNetworks                *bool
+	DNSDataExfiltration             *bool
+	DNSPayloadDelivery              *bool
+	DecentralizedWebGateways        *bool
 }
 
 // PrivacyConfig represents privacy settings
 type PrivacyConfig struct {
 	DisguisedTrackers bool
 	AllowAffiliate    bool
+	// RotatingAdDomains is nil when unset and then not sent.
+	RotatingAdDomains *bool
 }
 
 // ParentalControlConfig represents parental control settings
 type ParentalControlConfig struct {
-	Categories            []string
-	Services              []string
+	Categories            []ParentalControlEntry
+	Services              []ParentalControlEntry
 	SafeSearch            bool
 	YouTubeRestrictedMode bool
 	BlockBypass           bool
+	// Recreation is nil when the spec has no schedule; nil is not sent.
+	Recreation *RecreationConfig
+}
+
+// ParentalControlEntry is an active category or service and whether it is let
+// through during the recreation schedule.
+type ParentalControlEntry struct {
+	ID         string
+	Recreation bool
+}
+
+// RecreationInterval is a start and end time of day (HH:MM:SS).
+type RecreationInterval struct {
+	Start, End string
+}
+
+// RecreationConfig is the weekly recreation schedule; nil days have no interval.
+type RecreationConfig struct {
+	Timezone                                                       string
+	Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday *RecreationInterval
+}
+
+// sdkRecreation maps the schedule to the SDK type.
+func (r *RecreationConfig) sdkRecreation() *nextdns.ParentalControlRecreation {
+	interval := func(i *RecreationInterval) *nextdns.ParentalControlRecreationInterval {
+		if i == nil {
+			return nil
+		}
+		return &nextdns.ParentalControlRecreationInterval{Start: new(i.Start), End: new(i.End)}
+	}
+	return &nextdns.ParentalControlRecreation{
+		Timezone: new(r.Timezone),
+		Times: &nextdns.ParentalControlRecreationTimes{
+			Monday:    interval(r.Monday),
+			Tuesday:   interval(r.Tuesday),
+			Wednesday: interval(r.Wednesday),
+			Thursday:  interval(r.Thursday),
+			Friday:    interval(r.Friday),
+			Saturday:  interval(r.Saturday),
+			Sunday:    interval(r.Sunday),
+		},
+	}
 }
 
 // SettingsConfig represents general settings
@@ -194,6 +252,19 @@ func (c *Client) UpdateSecurity(ctx context.Context, profileID string, config *S
 			NRD:                     new(config.NRD),
 			DDNS:                    new(config.DDNS),
 			Parking:                 new(config.Parking),
+
+			HighRiskTLDs:                    config.HighRiskTLDs,
+			NewlyActiveDomains:              config.NewlyActiveDomains,
+			AlgorithmicallyGeneratedDomains: config.AlgorithmicallyGeneratedDomains,
+			FreeHostingDomains:              config.FreeHostingDomains,
+			TunnelingEndpoints:              config.TunnelingEndpoints,
+			DataDropServices:                config.DataDropServices,
+			ResidentialHosting:              config.ResidentialHosting,
+			UntrustedCertificates:           config.UntrustedCertificates,
+			FastFluxNetworks:                config.FastFluxNetworks,
+			DNSDataExfiltration:             config.DNSDataExfiltration,
+			DNSPayloadDelivery:              config.DNSPayloadDelivery,
+			DecentralizedWebGateways:        config.DecentralizedWebGateways,
 		},
 	}
 
@@ -219,6 +290,7 @@ func (c *Client) UpdatePrivacy(ctx context.Context, profileID string, config *Pr
 		Privacy: &nextdns.Privacy{
 			DisguisedTrackers: new(config.DisguisedTrackers),
 			AllowAffiliate:    new(config.AllowAffiliate),
+			RotatingAdDomains: config.RotatingAdDomains,
 		},
 	}
 
@@ -426,6 +498,9 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 			BlockBypass:           new(config.BlockBypass),
 		},
 	}
+	if config.Recreation != nil {
+		request.ParentalControl.Recreation = config.Recreation.sdkRecreation()
+	}
 
 	err := c.client.ParentalControl.Update(ctx, request)
 	if err != nil {
@@ -437,11 +512,10 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 	if len(config.Categories) > 0 {
 		var categories []*nextdns.ParentalControlCategoryEntry
 		for _, category := range config.Categories {
-			// Recreation is sent as an explicit false, matching the body sent before the SDK move.
 			categories = append(categories, &nextdns.ParentalControlCategoryEntry{
-				ID:         category,
+				ID:         category.ID,
 				Active:     new(true),
-				Recreation: new(false),
+				Recreation: new(category.Recreation),
 			})
 		}
 		catRequest := &nextdns.CreateParentalControlCategoriesRequest{
@@ -459,9 +533,9 @@ func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, co
 		var services []*nextdns.ParentalControlServiceEntry
 		for _, service := range config.Services {
 			services = append(services, &nextdns.ParentalControlServiceEntry{
-				ID:         service,
+				ID:         service.ID,
 				Active:     new(true),
-				Recreation: new(false),
+				Recreation: new(service.Recreation),
 			})
 		}
 		svcRequest := &nextdns.CreateParentalControlServicesRequest{

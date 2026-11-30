@@ -603,6 +603,19 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 			NRD:                     boolValue(profile.Spec.Security.NRD, false),
 			DDNS:                    boolValue(profile.Spec.Security.DDNS, false),
 			Parking:                 boolValue(profile.Spec.Security.Parking, true),
+
+			HighRiskTLDs:                    profile.Spec.Security.HighRiskTLDs,
+			NewlyActiveDomains:              profile.Spec.Security.NewlyActiveDomains,
+			AlgorithmicallyGeneratedDomains: profile.Spec.Security.AlgorithmicallyGeneratedDomains,
+			FreeHostingDomains:              profile.Spec.Security.FreeHostingDomains,
+			TunnelingEndpoints:              profile.Spec.Security.TunnelingEndpoints,
+			DataDropServices:                profile.Spec.Security.DataDropServices,
+			ResidentialHosting:              profile.Spec.Security.ResidentialHosting,
+			UntrustedCertificates:           profile.Spec.Security.UntrustedCertificates,
+			FastFluxNetworks:                profile.Spec.Security.FastFluxNetworks,
+			DNSDataExfiltration:             profile.Spec.Security.DNSDataExfiltration,
+			DNSPayloadDelivery:              profile.Spec.Security.DNSPayloadDelivery,
+			DecentralizedWebGateways:        profile.Spec.Security.DecentralizedWebGateways,
 		}
 		if err := ndClient.UpdateSecurity(ctx, profileID, securityConfig); err != nil {
 			return fmt.Errorf("failed to update security settings: %w", err)
@@ -614,6 +627,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		privacyConfig := &nextdns.PrivacyConfig{
 			DisguisedTrackers: boolValue(profile.Spec.Privacy.DisguisedTrackers, true),
 			AllowAffiliate:    boolValue(profile.Spec.Privacy.AllowAffiliate, false),
+			RotatingAdDomains: profile.Spec.Privacy.RotatingAdDomains,
 		}
 		if err := ndClient.UpdatePrivacy(ctx, profileID, privacyConfig); err != nil {
 			return fmt.Errorf("failed to update privacy settings: %w", err)
@@ -648,16 +662,16 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 
 	// Sync parental control settings
 	if profile.Spec.ParentalControl != nil {
-		categories := make([]string, 0)
+		categories := make([]nextdns.ParentalControlEntry, 0)
 		for _, c := range profile.Spec.ParentalControl.Categories {
 			if c.Active == nil || *c.Active {
-				categories = append(categories, c.ID)
+				categories = append(categories, nextdns.ParentalControlEntry{ID: c.ID, Recreation: boolValue(c.Recreation, false)})
 			}
 		}
-		services := make([]string, 0)
+		services := make([]nextdns.ParentalControlEntry, 0)
 		for _, s := range profile.Spec.ParentalControl.Services {
 			if s.Active == nil || *s.Active {
-				services = append(services, s.ID)
+				services = append(services, nextdns.ParentalControlEntry{ID: s.ID, Recreation: boolValue(s.Recreation, false)})
 			}
 		}
 
@@ -667,6 +681,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 			SafeSearch:            boolValue(profile.Spec.ParentalControl.SafeSearch, false),
 			YouTubeRestrictedMode: boolValue(profile.Spec.ParentalControl.YouTubeRestrictedMode, false),
 			BlockBypass:           boolValue(profile.Spec.ParentalControl.BlockBypass, false),
+			Recreation:            recreationConfig(profile.Spec.ParentalControl.Recreation),
 		}
 		if err := ndClient.UpdateParentalControl(ctx, profileID, pcConfig); err != nil {
 			return fmt.Errorf("failed to update parental control settings: %w", err)
@@ -867,6 +882,18 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		DDNS:    boolValue(security.DDNS, false),
 		Parking: boolValue(security.Parking, false),
 		// CSAM moved to settings; it is filled in after the settings read.
+		HighRiskTLDs:                    boolValue(security.HighRiskTLDs, false),
+		NewlyActiveDomains:              boolValue(security.NewlyActiveDomains, false),
+		AlgorithmicallyGeneratedDomains: boolValue(security.AlgorithmicallyGeneratedDomains, false),
+		FreeHostingDomains:              boolValue(security.FreeHostingDomains, false),
+		TunnelingEndpoints:              boolValue(security.TunnelingEndpoints, false),
+		DataDropServices:                boolValue(security.DataDropServices, false),
+		ResidentialHosting:              boolValue(security.ResidentialHosting, false),
+		UntrustedCertificates:           boolValue(security.UntrustedCertificates, false),
+		FastFluxNetworks:                boolValue(security.FastFluxNetworks, false),
+		DNSDataExfiltration:             boolValue(security.DNSDataExfiltration, false),
+		DNSPayloadDelivery:              boolValue(security.DNSPayloadDelivery, false),
+		DecentralizedWebGateways:        boolValue(security.DecentralizedWebGateways, false),
 	}
 
 	// Get privacy settings
@@ -877,6 +904,7 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	observed.Privacy = &nextdnsv1alpha1.ObservedPrivacy{
 		DisguisedTrackers: boolValue(privacy.DisguisedTrackers, false),
 		AllowAffiliate:    boolValue(privacy.AllowAffiliate, false),
+		RotatingAdDomains: boolValue(privacy.RotatingAdDomains, false),
 	}
 
 	// Get privacy blocklists
@@ -947,8 +975,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	}
 	for _, svc := range services {
 		observed.ParentalControl.Services = append(observed.ParentalControl.Services, nextdnsv1alpha1.ObservedServiceEntry{
-			ID:     svc.ID,
-			Active: boolValue(svc.Active, false),
+			ID:         svc.ID,
+			Active:     boolValue(svc.Active, false),
+			Recreation: boolValue(svc.Recreation, false),
 		})
 	}
 
@@ -989,9 +1018,10 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	observed.Settings = &nextdnsv1alpha1.ObservedSettings{
 		Web3: boolValue(settings.Web3, false),
 		BAV:  boolValue(settings.BAV, false),
+		CSAM: boolValue(settings.CSAM, false),
 	}
-	// csam moved from security to settings in the API; the spec still keeps it under security.
-	observed.Security.CSAM = boolValue(settings.CSAM, false)
+	// csam moved from security to settings in the API; observe mirrors it under both.
+	observed.Security.CSAM = observed.Settings.CSAM
 	if settings.Logs != nil {
 		observed.Settings.Logs = &nextdnsv1alpha1.ObservedLogs{
 			Enabled:   boolValue(settings.Logs.Enabled, false),
@@ -1063,13 +1093,23 @@ func buildSuggestedSpec(observed *nextdnsv1alpha1.ObservedConfig) *nextdnsv1alph
 			GoogleSafeBrowsing:      new(observed.Security.GoogleSafeBrowsing),
 			Cryptojacking:           new(observed.Security.Cryptojacking),
 			DNSRebinding:            new(observed.Security.DNSRebinding),
-			IDNHomographs:           new(observed.Security.IDNHomographs),
-			Typosquatting:           new(observed.Security.Typosquatting),
-			DGA:                     new(observed.Security.DGA),
 			NRD:                     new(observed.Security.NRD),
 			DDNS:                    new(observed.Security.DDNS),
 			Parking:                 new(observed.Security.Parking),
 			CSAM:                    new(observed.Security.CSAM),
+			// IDNHomographs, Typosquatting and DGA are deprecated and stay nil.
+			HighRiskTLDs:                    new(observed.Security.HighRiskTLDs),
+			NewlyActiveDomains:              new(observed.Security.NewlyActiveDomains),
+			AlgorithmicallyGeneratedDomains: new(observed.Security.AlgorithmicallyGeneratedDomains),
+			FreeHostingDomains:              new(observed.Security.FreeHostingDomains),
+			TunnelingEndpoints:              new(observed.Security.TunnelingEndpoints),
+			DataDropServices:                new(observed.Security.DataDropServices),
+			ResidentialHosting:              new(observed.Security.ResidentialHosting),
+			UntrustedCertificates:           new(observed.Security.UntrustedCertificates),
+			FastFluxNetworks:                new(observed.Security.FastFluxNetworks),
+			DNSDataExfiltration:             new(observed.Security.DNSDataExfiltration),
+			DNSPayloadDelivery:              new(observed.Security.DNSPayloadDelivery),
+			DecentralizedWebGateways:        new(observed.Security.DecentralizedWebGateways),
 		}
 	}
 
@@ -1078,6 +1118,7 @@ func buildSuggestedSpec(observed *nextdnsv1alpha1.ObservedConfig) *nextdnsv1alph
 		suggested.Privacy = &nextdnsv1alpha1.PrivacySpec{
 			DisguisedTrackers: new(observed.Privacy.DisguisedTrackers),
 			AllowAffiliate:    new(observed.Privacy.AllowAffiliate),
+			RotatingAdDomains: new(observed.Privacy.RotatingAdDomains),
 		}
 		for _, bl := range observed.Privacy.Blocklists {
 			suggested.Privacy.Blocklists = append(suggested.Privacy.Blocklists, nextdnsv1alpha1.BlocklistEntry{
@@ -1109,10 +1150,12 @@ func buildSuggestedSpec(observed *nextdnsv1alpha1.ObservedConfig) *nextdnsv1alph
 		}
 		for _, svc := range observed.ParentalControl.Services {
 			suggested.ParentalControl.Services = append(suggested.ParentalControl.Services, nextdnsv1alpha1.ServiceEntry{
-				ID:     svc.ID,
-				Active: new(svc.Active),
+				ID:         svc.ID,
+				Active:     new(svc.Active),
+				Recreation: new(svc.Recreation),
 			})
 		}
+		suggested.ParentalControl.Recreation = suggestedRecreation(observed.ParentalControl.Recreation)
 	}
 
 	// Denylist/Allowlist: Active bool -> *bool. Entries the spec's domain
@@ -1150,6 +1193,7 @@ func buildSuggestedSpec(observed *nextdnsv1alpha1.ObservedConfig) *nextdnsv1alph
 		suggested.Settings = &nextdnsv1alpha1.SettingsSpec{
 			Web3: new(observed.Settings.Web3),
 			BAV:  new(observed.Settings.BAV),
+			CSAM: new(observed.Settings.CSAM),
 		}
 		if observed.Settings.Logs != nil {
 			suggested.Settings.Logs = &nextdnsv1alpha1.LogsSpec{
@@ -1322,10 +1366,85 @@ func observedInterval(i *sdknextdns.ParentalControlRecreationInterval) *nextdnsv
 // opinion. The API takes csam through the settings endpoint, but the CRD keeps
 // it under security.
 func resolveCSAM(spec *nextdnsv1alpha1.NextDNSProfileSpec) *bool {
+	if spec.Settings != nil && spec.Settings.CSAM != nil {
+		return new(*spec.Settings.CSAM)
+	}
 	if spec.Security == nil {
 		return nil
 	}
 	return new(boolValue(spec.Security.CSAM, true))
+}
+
+// recreationTimeRe is the CRD's HH:MM:SS pattern, compiled once.
+var recreationTimeRe = regexp.MustCompile(nextdnsv1alpha1.RecreationTimePattern)
+
+// suggestedInterval maps an observed day to a spec interval. A nil day gives
+// (nil, true); a time outside HH:MM:SS gives (nil, false).
+func suggestedInterval(in *nextdnsv1alpha1.ObservedRecreationInterval) (*nextdnsv1alpha1.RecreationInterval, bool) {
+	if in == nil {
+		return nil, true
+	}
+	if !recreationTimeRe.MatchString(in.Start) || !recreationTimeRe.MatchString(in.End) {
+		return nil, false
+	}
+	return &nextdnsv1alpha1.RecreationInterval{Start: in.Start, End: in.End}, true
+}
+
+// dayPair links an observed day to the spec day it fills.
+type dayPair struct {
+	in  *nextdnsv1alpha1.ObservedRecreationInterval
+	out **nextdnsv1alpha1.RecreationInterval
+}
+
+// suggestedRecreation maps the observed schedule to a spec schedule. It
+// returns nil unless the result would pass CRD validation: a timezone and at
+// least one day, with every time in HH:MM:SS (G7).
+func suggestedRecreation(r *nextdnsv1alpha1.ObservedRecreation) *nextdnsv1alpha1.RecreationSpec {
+	if r == nil || r.Timezone == "" || r.Times == nil {
+		return nil
+	}
+	out := &nextdnsv1alpha1.RecreationSpec{Timezone: r.Timezone}
+	t, o := r.Times, &out.Times
+	days := []dayPair{
+		{t.Monday, &o.Monday}, {t.Tuesday, &o.Tuesday}, {t.Wednesday, &o.Wednesday},
+		{t.Thursday, &o.Thursday}, {t.Friday, &o.Friday}, {t.Saturday, &o.Saturday},
+		{t.Sunday, &o.Sunday},
+	}
+	set := 0
+	for _, d := range days {
+		iv, ok := suggestedInterval(d.in)
+		if !ok {
+			return nil
+		}
+		if iv != nil {
+			*d.out = iv
+			set++
+		}
+	}
+	if set == 0 {
+		return nil
+	}
+	return out
+}
+
+// recreationConfig maps the spec schedule to the wrapper's; nil stays nil.
+func recreationConfig(r *nextdnsv1alpha1.RecreationSpec) *nextdns.RecreationConfig {
+	if r == nil {
+		return nil
+	}
+	conv := func(i *nextdnsv1alpha1.RecreationInterval) *nextdns.RecreationInterval {
+		if i == nil {
+			return nil
+		}
+		return &nextdns.RecreationInterval{Start: i.Start, End: i.End}
+	}
+	t := r.Times
+	return &nextdns.RecreationConfig{
+		Timezone: r.Timezone,
+		Monday:   conv(t.Monday), Tuesday: conv(t.Tuesday), Wednesday: conv(t.Wednesday),
+		Thursday: conv(t.Thursday), Friday: conv(t.Friday), Saturday: conv(t.Saturday),
+		Sunday: conv(t.Sunday),
+	}
 }
 
 // boolValue returns the value of a bool pointer, or the default if nil

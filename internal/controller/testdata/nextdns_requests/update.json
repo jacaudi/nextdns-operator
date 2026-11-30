@@ -11,13 +11,25 @@
     "path": "/profiles/abc123/security",
     "body": {
       "aiThreatDetection": true,
+      "algorithmicallyGeneratedDomains": true,
       "cryptojacking": true,
+      "dataDropServices": false,
       "ddns": true,
+      "decentralizedWebGateways": false,
+      "dnsDataExfiltration": false,
+      "dnsPayloadDelivery": true,
       "dnsRebinding": false,
+      "fastFluxNetworks": true,
+      "freeHostingDomains": false,
       "googleSafeBrowsing": false,
+      "highRiskTlds": true,
+      "newlyActiveDomains": false,
       "nrd": true,
       "parking": false,
-      "threatIntelligenceFeeds": false
+      "residentialHosting": true,
+      "threatIntelligenceFeeds": false,
+      "tunnelingEndpoints": true,
+      "untrustedCertificates": false
     }
   },
   {
@@ -25,7 +37,8 @@
     "path": "/profiles/abc123/privacy",
     "body": {
       "allowAffiliate": true,
-      "disguisedTrackers": false
+      "disguisedTrackers": false,
+      "rotatingAdDomains": true
     }
   },
   {
@@ -57,6 +70,19 @@
     "path": "/profiles/abc123/parentalControl",
     "body": {
       "blockBypass": true,
+      "recreation": {
+        "times": {
+          "monday": {
+            "end": "20:00:00",
+            "start": "18:00:00"
+          },
+          "saturday": {
+            "end": "21:30:00",
+            "start": "09:00:00"
+          }
+        },
+        "timezone": "Europe/Paris"
+      },
       "safeSearch": true,
       "youtubeRestrictedMode": true
     }
@@ -73,7 +99,7 @@
       {
         "active": true,
         "id": "gambling",
-        "recreation": false
+        "recreation": true
       }
     ]
   },
@@ -89,7 +115,7 @@
       {
         "active": true,
         "id": "instagram",
-        "recreation": false
+        "recreation": true
       }
     ]
   },
@@ -101,7 +127,7 @@
       "blockPage": {
         "enabled": false
       },
-      "csam": true,
+      "csam": false,
       "logs": {
         "drop": {
           "domain": true,
