@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/go-logr/logr v1.4.4
-	github.com/jacaudi/nextdns-go v0.14.1
+	github.com/jacaudi/nextdns-go v0.15.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/api v0.37.3
