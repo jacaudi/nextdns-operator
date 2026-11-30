@@ -12,17 +12,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "managerFilePatterns": [
-        "/^taskfile\\.yml$/"
-      ],
-      "matchStrings": [
-        "CONTROLLER_TOOLS_VERSION:\\s*(?<currentValue>v[0-9.]+)"
-      ],
-      "depNameTemplate": "sigs.k8s.io/controller-tools",
-      "datasourceTemplate": "go"
-    },
-    {
-      "customType": "regex",
       "description": "Tool pins annotated `# renovate: datasource=<ds> depName=<name>` (setup action: actionlint, golangci-lint, govulncheck, hadolint; ci-chart.yml: helm). Any number of `#` lines may sit between the annotation and the `KEY: value` line. From jacaudi/stormglass#295.",
       "managerFilePatterns": [
         "/\\.ya?ml$/"
@@ -51,18 +40,19 @@
   ],
   "packageRules": [
     {
-      "description": "Regenerate CRDs and sync to Helm chart after controller-tools updates",
+      "description": "Regenerate deepcopy, CRDs, RBAC and the chart copies after controller-tools updates (gomod tracks it via the go.mod tool block). The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
       "matchDepNames": [
         "sigs.k8s.io/controller-tools"
       ],
       "postUpgradeTasks": {
         "commands": [
-          "task manifests",
-          "task sync-helm-crds"
+          "./hack/regenerate.sh"
         ],
         "fileFilters": [
-          "config/crd/bases/*.yaml",
-          "chart/crds/*.yaml"
+          "api/v1alpha1/zz_generated.deepcopy.go",
+          "config/**",
+          "chart/crds/*.yaml",
+          "chart/templates/_values-rbac.tpl"
         ],
         "executionMode": "branch"
       }

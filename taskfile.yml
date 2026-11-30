@@ -9,9 +9,6 @@ includes:
 
 vars:
   IMG: '{{.IMG | default "nextdns-operator:latest"}}'
-  LOCALBIN: '{{.ROOT_DIR}}/bin'
-  CONTROLLER_TOOLS_VERSION: v0.23.0
-  CONTROLLER_GEN: '{{.LOCALBIN}}/controller-gen'
   # Packages held to the coverage floor (carried over from the old CI's
   # component-test call: threshold 70 over these three).
   COVERAGE_PACKAGES: ./internal/controller/... ./internal/nextdns/... ./internal/coredns/...
@@ -89,43 +86,34 @@ tasks:
   verify-generated:
     desc: Fail if generated artifacts (deepcopy, CRDs, RBAC, chart copies) are stale
     cmds:
-      - task: generate
-      - task: manifests
-      - task: generate-helm-rbac
+      - ./hack/regenerate.sh
       - |
         paths="api/v1alpha1/zz_generated.deepcopy.go config/ chart/crds/ chart/templates/_values-rbac.tpl"
         # shellcheck disable=SC2086  # deliberate word split over the path list
         if ! git diff --quiet -- ${paths}; then
-          echo "::error::generated artifacts are stale. Run: task generate manifests generate-helm-rbac" >&2
+          echo "::error::generated artifacts are stale. Run: ./hack/regenerate.sh" >&2
           git --no-pager diff --stat -- ${paths} >&2
           exit 1
         fi
         echo "generated artifacts are up to date"
 
-  ## Code generation
+  ## Code generation — hack/regenerate.sh is the single source; Renovate runs it without task.
 
   generate:
     desc: Generate DeepCopy, DeepCopyInto, and DeepCopyObject implementations
-    deps: [controller-gen]
     cmds:
-      - '{{.CONTROLLER_GEN}} object:headerFile="hack/boilerplate.go.txt" paths="./..."'
+      - ./hack/regenerate.sh deepcopy
 
   manifests:
     desc: Generate ClusterRole and CRD manifests, and copy the CRDs into the chart
-    deps: [controller-gen]
     cmds:
-      - '{{.CONTROLLER_GEN}} rbac:roleName=manager-role crd:omitToolVersion=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases'
-      - cp config/crd/bases/*.yaml chart/crds/
+      - ./hack/regenerate.sh manifests
 
   generate-helm-rbac:
     desc: Generate Helm RBAC template from kubebuilder role.yaml
     deps: [manifests]
     cmds:
       - ./hack/generate-helm-rbac.sh
-
-  sync-helm-crds:
-    desc: Sync CRDs to Helm chart (manifests already does this; kept for Renovate's postUpgradeTasks)
-    deps: [manifests]
 
   ## Local development
 
@@ -171,13 +159,3 @@ tasks:
     cmds:
       - kubectl delete -f config/manager/
       - kubectl delete -f config/rbac/
-
-  ## Tools
-
-  controller-gen:
-    desc: Install controller-gen if not present
-    cmds:
-      - mkdir -p {{.LOCALBIN}}
-      - GOBIN={{.LOCALBIN}} go install sigs.k8s.io/controller-tools/cmd/controller-gen@{{.CONTROLLER_TOOLS_VERSION}}
-    status:
-      - test -s {{.CONTROLLER_GEN}}
