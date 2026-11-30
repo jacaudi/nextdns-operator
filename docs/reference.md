@@ -22,9 +22,9 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `profileID` | string | No | | Existing NextDNS profile ID to adopt. If unset, a new profile is created |
 | `allowlistRefs` | ListReference[] | No | | References to NextDNSAllowlist resources |
 | `denylistRefs` | ListReference[] | No | | References to NextDNSDenylist resources |
-| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources |
-| `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs) |
-| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs) |
+| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Entries are sent as denylist entries (inactive ones as `active: false`). Referencing TLD lists makes the operator manage the whole remote denylist: entries added outside the operator are removed, as with `denylist`/`denylistRefs` |
+| `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs). An empty list with no `allowlistRefs` clears the remote allowlist; an absent field leaves it unchanged |
+| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs). An empty list with no `denylistRefs` and no `tldListRefs` clears the remote denylist; an absent field leaves it unchanged. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` |
 | `security` | SecuritySpec | No | | Threat protection settings (see below) |
 | `privacy` | PrivacySpec | No | | Tracker and ad blocking settings (see below) |
 | `parentalControl` | ParentalControlSpec | No | | Content filtering settings (see below) |
@@ -41,13 +41,25 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `googleSafeBrowsing` | *bool | `true` | Google Safe Browsing protection |
 | `cryptojacking` | *bool | `true` | Block cryptomining scripts |
 | `dnsRebinding` | *bool | `true` | DNS rebinding attack protection |
-| `idnHomographs` | *bool | `true` | Block IDN homograph attacks |
-| `typosquatting` | *bool | `true` | Block typosquatting domains |
-| `dga` | *bool | `true` | Block algorithmically-generated domains |
+| `idnHomographs` | *bool | — | Deprecated: ignored by NextDNS; not sent. |
+| `typosquatting` | *bool | — | Deprecated: ignored by NextDNS; not sent. |
+| `dga` | *bool | — | Deprecated: ignored by NextDNS; not sent. |
 | `nrd` | *bool | `false` | Block newly registered domains |
 | `ddns` | *bool | `false` | Block dynamic DNS hostnames |
 | `parking` | *bool | `true` | Block parked domains |
-| `csam` | *bool | `true` | Block child sexual abuse material |
+| `csam` | *bool | `true` | Block child sexual abuse material. Alias of `settings.csam`; `settings.csam` wins when set |
+| `highRiskTlds` | *bool | — | Block domains under top-level domains NextDNS rates as high risk. Unset leaves the NextDNS value unchanged. |
+| `newlyActiveDomains` | *bool | — | Block domains that only recently started resolving. Unset leaves the NextDNS value unchanged. |
+| `algorithmicallyGeneratedDomains` | *bool | — | Block algorithmically generated domains, as used by malware. Unset leaves the NextDNS value unchanged. |
+| `freeHostingDomains` | *bool | — | Block sites on free hosting services, which are often abused for phishing. Unset leaves the NextDNS value unchanged. |
+| `tunnelingEndpoints` | *bool | — | Block endpoints of DNS and VPN tunneling services. Unset leaves the NextDNS value unchanged. |
+| `dataDropServices` | *bool | — | Block file-drop and paste services often used to exfiltrate data. Unset leaves the NextDNS value unchanged. |
+| `residentialHosting` | *bool | — | Block domains hosted on residential IP addresses. Unset leaves the NextDNS value unchanged. |
+| `untrustedCertificates` | *bool | — | Block domains that serve untrusted TLS certificates. Unset leaves the NextDNS value unchanged. |
+| `fastFluxNetworks` | *bool | — | Block domains on fast-flux networks, whose IP addresses change rapidly. Unset leaves the NextDNS value unchanged. |
+| `dnsDataExfiltration` | *bool | — | Block DNS queries that look like data exfiltration. Unset leaves the NextDNS value unchanged. |
+| `dnsPayloadDelivery` | *bool | — | Block DNS responses used to deliver malicious payloads. Unset leaves the NextDNS value unchanged. |
+| `decentralizedWebGateways` | *bool | — | Block gateways to decentralized web content. Unset leaves the NextDNS value unchanged. |
 
 **PrivacySpec:**
 
@@ -57,16 +69,18 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `natives` | NativeEntry[] | | Native tracking protection per vendor (`id` required, `active` defaults to `true`) |
 | `disguisedTrackers` | *bool | `true` | Block CNAME-cloaked trackers |
 | `allowAffiliate` | *bool | `false` | Allow affiliate & tracking links |
+| `rotatingAdDomains` | *bool | — | Block ad domains that rotate frequently. Unset leaves the NextDNS value unchanged. |
 
 **ParentalControlSpec:**
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `categories` | CategoryEntry[] | | Content categories to block (`id` required, `active` defaults to `true`) |
-| `services` | ServiceEntry[] | | Specific services to block (`id` required, `active` defaults to `true`) |
+| `services` | ServiceEntry[] | | Specific services to block (`id` required, `active` defaults to `true`, `recreation` defaults to `false`) |
 | `safeSearch` | *bool | `false` | Enforce safe search on search engines |
 | `youtubeRestrictedMode` | *bool | `false` | Enforce YouTube restricted mode |
 | `blockBypass` | *bool | `false` | Prevent bypassing parental controls |
+| `recreation` | RecreationSpec | | Weekly recreation schedule (see below). Omitting it leaves the remote schedule unchanged; it cannot be cleared through the CRD |
 
 Each `CategoryEntry` has:
 
@@ -74,7 +88,25 @@ Each `CategoryEntry` has:
 |-------|------|---------|-------------|
 | `id` | string | | Category identifier |
 | `active` | *bool | `true` | Whether this category is blocked |
-| `recreation` | *bool | `false` | Allow recreation time exceptions for this category |
+| `recreation` | *bool | `false` | Let this category through during the recreation schedule |
+
+Each `ServiceEntry` has:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `id` | string | | Service identifier |
+| `active` | *bool | `true` | Whether this service is blocked |
+| `recreation` | *bool | `false` | Let this service through during the recreation schedule |
+
+`RecreationSpec` (`parentalControl.recreation`):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `timezone` | string | Yes | IANA time zone name, such as `Europe/Paris`. Not validated by the CRD; an invalid name fails the sync |
+| `times.<day>.start` | string | Yes | Start time, `HH:MM:SS`. `<day>` is `monday` to `sunday`; omitted days have no interval |
+| `times.<day>.end` | string | Yes | End time, `HH:MM:SS` |
+
+At least one day must be set under `times`.
 
 **SettingsSpec:**
 
@@ -91,6 +123,7 @@ Each `CategoryEntry` has:
 | `performance.cnameFlattening` | *bool | `true` | CNAME flattening |
 | `web3` | *bool | `false` | Web3 domain resolution |
 | `bav` | *bool | `false` | Bypass Age Verification |
+| `csam` | *bool | — | Block child sexual abuse material. Takes precedence over `security.csam`; unset falls back to `security.csam` when `security` is set |
 
 **Shared types:**
 
@@ -125,7 +158,10 @@ Each `CategoryEntry` has:
 | `lastSyncTime` | Time | Last time the profile was synced with NextDNS API |
 | `observedGeneration` | int64 | Generation last processed by the controller |
 | `observedConfig` | ObservedConfig | Full observed state of remote profile (observe mode only) |
+| `observedConfig.blockedTLDs` | []string | Active single-label entries of the remote denylist (TLD blocks); they also appear in `observedConfig.denylist` |
 | `suggestedSpec` | SuggestedSpec | Spec-compatible translation of observed config for easy transition |
+| `suggestedSpec.blockedTLDs` | []string | Remote TLD blocks; put them in a `NextDNSTLDList` and reference it via `tldListRefs`; they are not repeated in `suggestedSpec.denylist`. Inactive TLD entries appear only in `observedConfig.denylist` |
+| `suggestedSpec.denylist`, `suggestedSpec.allowlist` | []DomainEntry | Entries whose ID fits the `domain` pattern; others stay only in `observedConfig` |
 
 ### Conditions
 

@@ -3,17 +3,20 @@ package controller
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/yaml"
 )
 
 // startEnvtest starts a real kube-apiserver with the operator's CRDs and
@@ -81,4 +84,47 @@ func TestEnvtest_FinalizerKeepsExplicitEmptyLists(t *testing.T) {
 		assert.Equal(t, []any{}, v, "%v", path)
 	}
 	assert.Contains(t, got.GetFinalizers(), FinalizerName)
+}
+
+// TestEnvtest_SamplesAreValid dry-run creates every sample against the real
+// CRDs, so a sample that drifts from the schema fails here.
+func TestEnvtest_SamplesAreValid(t *testing.T) {
+	c := startEnvtest(t)
+	ctx := t.Context()
+
+	files, err := filepath.Glob(filepath.Join("..", "..", "config", "samples", "*.yaml"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+
+		for doc := range strings.SplitSeq(string(data), "\n---\n") {
+			if strings.TrimSpace(doc) == "" {
+				continue
+			}
+			u := &unstructured.Unstructured{}
+			if err := yaml.Unmarshal([]byte(doc), &u.Object); err != nil {
+				t.Errorf("%s: decode: %v", file, err)
+				continue
+			}
+			if len(u.Object) == 0 {
+				continue // a document holding only comments
+			}
+			if u.GetNamespace() == "" {
+				u.SetNamespace("default")
+			}
+			if ns := u.GetNamespace(); ns != "default" {
+				err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
+				if err != nil && !apierrors.IsAlreadyExists(err) {
+					t.Errorf("%s: create namespace %s: %v", file, ns, err)
+					continue
+				}
+			}
+			if err := c.Create(ctx, u, client.DryRunAll); err != nil {
+				t.Errorf("%s: %s %s: %v", file, u.GetKind(), u.GetName(), err)
+			}
+		}
+	}
 }
