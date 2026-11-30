@@ -547,6 +547,9 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 			return err
 		}
 	}
+	if err := checkListSize("TLD list", len(dedupeEntries(lists.TLDs))); err != nil {
+		return err
+	}
 	if err := checkListSize("allowlist", len(dedupeEntries(lists.Allowlist))); err != nil {
 		return err
 	}
@@ -774,7 +777,13 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 	// edit the status could otherwise name a dashboard entry as the operator's.
 	applied := trustedAppliedTLDs(&profile.Status, apiKey, profileID)
 	if applied == nil && len(profile.Status.AppliedTLDs) > 0 {
-		logger.Info("ignoring status.appliedTLDs: digest mismatch")
+		reason := "no valid digest"
+		if appliedTLDsDigestValid(&profile.Status, apiKey, profileID) {
+			reason = "no entry matches the TLD pattern"
+		}
+		logger.Info("ignoring and clearing status.appliedTLDs: " + reason)
+		profile.Status.AppliedTLDs = nil
+		profile.Status.AppliedTLDsDigest = ""
 	}
 	tldManaged := len(profile.Spec.TLDListRefs) > 0 || len(applied) > 0
 	if domainReplace || tldManaged {

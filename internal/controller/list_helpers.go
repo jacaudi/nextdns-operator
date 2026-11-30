@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strings"
@@ -156,13 +157,32 @@ func tldIDs(tlds []nextdns.DomainEntry) []string {
 // over the profile ID and the IDs, keyed with the profile's API key, so only a
 // holder of the key can forge a record the operator will honour. It is empty
 // for no IDs. Never log it or the key.
+//
+// The digest proves the operator wrote the record for this profile and key, not
+// that it is the latest one: restoring an older record the operator wrote can
+// make it remove a TLD it applied earlier. The status.profileID trust issue is
+// out of scope here.
+//
+// The message is a domain tag, then the profile ID and each ID as a big-endian
+// uint32 length followed by the bytes, so no field can shift a boundary.
 func appliedTLDsDigest(apiKey, profileID string, ids []string) string {
 	if len(ids) == 0 {
 		return ""
 	}
 	mac := hmac.New(sha256.New, []byte(apiKey))
-	mac.Write([]byte(profileID + "\x00" + strings.Join(ids, "\x00")))
+	mac.Write([]byte("nextdns-operator/appliedTLDs/v1\x00"))
+	for _, field := range append([]string{profileID}, ids...) {
+		mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(field)))) //nolint:gosec // G115: a profile or TLD ID is far below 4 GiB
+		mac.Write([]byte(field))
+	}
 	return "v1:" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// appliedTLDsDigestValid reports whether status.appliedTLDsDigest authenticates
+// status.appliedTLDs under apiKey and profileID.
+func appliedTLDsDigestValid(status *nextdnsv1alpha1.NextDNSProfileStatus, apiKey, profileID string) bool {
+	want := appliedTLDsDigest(apiKey, profileID, status.AppliedTLDs)
+	return hmac.Equal([]byte(want), []byte(status.AppliedTLDsDigest))
 }
 
 // trustedAppliedTLDs returns the applied TLD IDs in status when their digest
@@ -170,8 +190,7 @@ func appliedTLDsDigest(apiKey, profileID string, ids []string) string {
 // otherwise: a status edited by anyone without the API key, or written under a
 // rotated key, is not a record of what the operator wrote.
 func trustedAppliedTLDs(status *nextdnsv1alpha1.NextDNSProfileStatus, apiKey, profileID string) []string {
-	want := appliedTLDsDigest(apiKey, profileID, status.AppliedTLDs)
-	if !hmac.Equal([]byte(want), []byte(status.AppliedTLDsDigest)) {
+	if !appliedTLDsDigestValid(status, apiKey, profileID) {
 		return nil
 	}
 	var ids []string
@@ -198,8 +217,12 @@ func sameEntrySet(a, b []nextdns.DomainEntry) bool {
 	if len(a) != len(b) {
 		return false
 	}
+	active := make(map[string]bool, len(b))
+	for _, e := range b {
+		active[e.Domain] = e.Active
+	}
 	for _, e := range a {
-		if !slices.Contains(b, e) {
+		if got, ok := active[e.Domain]; !ok || got != e.Active {
 			return false
 		}
 	}

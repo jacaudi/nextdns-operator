@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -191,6 +192,16 @@ func TestAppliedTLDsDigest(t *testing.T) {
 	assert.NotEqual(t, base, appliedTLDsDigest("key", "abc123", []string{"xyz", "tk"}), "order")
 	assert.NotEqual(t, appliedTLDsDigest("key", "abc123", []string{"ab", "c"}), appliedTLDsDigest("key", "abc123", []string{"a", "bc"}), "boundaries")
 	assert.Empty(t, appliedTLDsDigest("key", "abc123", nil))
+	// A NUL inside the profile ID cannot shift a field boundary.
+	assert.NotEqual(t, appliedTLDsDigest("key", "abc\x00tk", []string{"xyz"}), appliedTLDsDigest("key", "abc", []string{"tk", "xyz"}), "NUL in profile ID")
+}
+
+func TestAppliedTLDsDigestValid(t *testing.T) {
+	ids := []string{"tk"}
+	ok := &nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: ids, AppliedTLDsDigest: appliedTLDsDigest("key", "abc123", ids)}
+	assert.True(t, appliedTLDsDigestValid(ok, "key", "abc123"))
+	assert.False(t, appliedTLDsDigestValid(ok, "rotated", "abc123"))
+	assert.False(t, appliedTLDsDigestValid(&nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: ids}, "key", "abc123"))
 }
 
 func TestTrustedAppliedTLDs(t *testing.T) {
@@ -231,6 +242,8 @@ func TestSameEntrySet(t *testing.T) {
 		{"same size, different domain", []nextdns.DomainEntry{tk}, []nextdns.DomainEntry{xyz}, false},
 		{"duplicates collapse", []nextdns.DomainEntry{tk, tk}, []nextdns.DomainEntry{tk}, true},
 		{"both empty", nil, []nextdns.DomainEntry{}, true},
+		{"5000 entries, reversed", bigEntries(5000, false), bigEntries(5000, true), true},
+		{"5000 entries, one active differs", bigEntries(5000, false), func() []nextdns.DomainEntry { b := bigEntries(5000, true); b[0].Active = false; return b }(), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,4 +257,16 @@ func TestCheckListSize(t *testing.T) {
 	err := checkListSize("denylist", nextdnsv1alpha1.MaxListEntries+1)
 	require.Error(t, err)
 	assert.Equal(t, "denylist has 5001 entries; NextDNS allows at most 5000 (listLimitExceeded)", err.Error())
+}
+
+// bigEntries returns n active entries d0000.example..., optionally reversed.
+func bigEntries(n int, reversed bool) []nextdns.DomainEntry {
+	out := make([]nextdns.DomainEntry, n)
+	for i := range out {
+		out[i] = nextdns.DomainEntry{Domain: fmt.Sprintf("d%04d.example", i), Active: true}
+	}
+	if reversed {
+		slices.Reverse(out)
+	}
+	return out
 }

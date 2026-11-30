@@ -902,6 +902,18 @@ func TestSyncWithNextDNS_ListCapExceeded(t *testing.T) {
 		wantMethods map[string]int // exact call counts, checked when set
 	}{
 		{name: "inline denylist 5001", spec: nextdnsv1alpha1.NextDNSProfileSpec{Denylist: domains(5001)}, wantErr: true, wantNoCalls: true},
+		{
+			name: "TLD list 5001",
+			spec: nextdnsv1alpha1.NextDNSProfileSpec{TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}}},
+			objs: []client.Object{tldListObj("t1", func() []string {
+				ids := make([]string, 5001)
+				for i := range ids {
+					ids[i] = fmt.Sprintf("t%04d", i)
+				}
+				return ids
+			}()...)},
+			wantErr: true, wantNoCalls: true,
+		},
 		{name: "inline allowlist 5001", spec: nextdnsv1alpha1.NextDNSProfileSpec{Allowlist: domains(5001)}, wantErr: true, wantNoCalls: true},
 		{
 			name: "keep-remote body 5001",
@@ -964,4 +976,41 @@ func TestSyncWithNextDNS_KeepRemoteNoOpSkipsPut(t *testing.T) {
 	p := rig.profile()
 	assert.Equal(t, []string{"tk", "xyz"}, p.Status.AppliedTLDs)
 	assert.Equal(t, appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk", "xyz"}), p.Status.AppliedTLDsDigest)
+}
+
+// TestSyncWithNextDNS_DigestOnlyChangeIsPersisted: when only the digest
+// changes (a rotated key), the new digest must still reach the stored status.
+func TestSyncWithNextDNS_DigestOnlyChangeIsPersisted(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}},
+	}, tldListObj("t1", "tk", "xyz"))
+	rig.mock.Denylists[fakeProfileID] = remoteEntries("xyz", "tk", "dash.example")
+	rig.reconcile(nil) // settles conditions, counts and lastSyncTime
+
+	ids := []string{"tk", "xyz"}
+	rig.setStatus(func(s *nextdnsv1alpha1.NextDNSProfileStatus) {
+		s.AppliedTLDs = ids
+		s.AppliedTLDsDigest = appliedTLDsDigest("old-key", fakeProfileID, ids)
+	})
+	rig.mock.Calls = nil
+
+	rig.reconcile(nil)
+
+	assert.Empty(t, callsTo(rig.mock, "SyncDenylist"))
+	assert.Equal(t, appliedTLDsDigest(fakeAPIKey, fakeProfileID, ids), rig.profile().Status.AppliedTLDsDigest)
+}
+
+// TestSyncWithNextDNS_UntrustedRecordIsCleared: a record without a valid
+// digest is dropped from status even when the profile manages no denylist.
+func TestSyncWithNextDNS_UntrustedRecordIsCleared(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{})
+	rig.setStatus(func(s *nextdnsv1alpha1.NextDNSProfileStatus) { s.AppliedTLDs = []string{"ads.example.com"} })
+
+	rig.reconcile(nil)
+
+	assert.Empty(t, callsTo(rig.mock, "GetDenylist"))
+	assert.Empty(t, callsTo(rig.mock, "SyncDenylist"))
+	p := rig.profile()
+	assert.Empty(t, p.Status.AppliedTLDs)
+	assert.Empty(t, p.Status.AppliedTLDsDigest)
 }
