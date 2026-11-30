@@ -234,11 +234,13 @@ type SecuritySpec struct {
 
 // PrivacySpec defines privacy and ad-blocking settings
 type PrivacySpec struct {
-	// Blocklists specifies which ad/tracker blocklists to enable
+	// Blocklists specifies which ad/tracker blocklists to enable.
+	// Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
 	// +optional
 	Blocklists []BlocklistEntry `json:"blocklists,omitempty"`
 
-	// Natives specifies native tracking protection (per-vendor)
+	// Natives specifies native tracking protection (per-vendor).
+	// Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
 	// +optional
 	Natives []NativeEntry `json:"natives,omitempty"`
 
@@ -283,11 +285,13 @@ type NativeEntry struct {
 
 // ParentalControlSpec defines parental control settings
 type ParentalControlSpec struct {
-	// Categories specifies content categories to block
+	// Categories specifies content categories to block.
+	// Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
 	// +optional
 	Categories []CategoryEntry `json:"categories,omitempty"`
 
-	// Services specifies specific services to block
+	// Services specifies specific services to block.
+	// Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
 	// +optional
 	Services []ServiceEntry `json:"services,omitempty"`
 

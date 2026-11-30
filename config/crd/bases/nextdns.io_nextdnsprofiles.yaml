@@ -197,7 +197,9 @@ spec:
                     description: BlockBypass prevents bypassing parental controls
                     type: boolean
                   categories:
-                    description: Categories specifies content categories to block
+                    description: |-
+                      Categories specifies content categories to block.
+                      Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                     items:
                       description: CategoryEntry references a content category
                       properties:
@@ -354,7 +356,9 @@ spec:
                     description: SafeSearch enforces safe search on search engines
                     type: boolean
                   services:
-                    description: Services specifies specific services to block
+                    description: |-
+                      Services specifies specific services to block.
+                      Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                     items:
                       description: ServiceEntry references a specific service
                       properties:
@@ -391,8 +395,9 @@ spec:
                     description: AllowAffiliate allows affiliate & tracking links
                     type: boolean
                   blocklists:
-                    description: Blocklists specifies which ad/tracker blocklists
-                      to enable
+                    description: |-
+                      Blocklists specifies which ad/tracker blocklists to enable.
+                      Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                     items:
                       description: BlocklistEntry references a privacy blocklist
                       properties:
@@ -413,7 +418,9 @@ spec:
                     description: DisguisedTrackers blocks trackers using CNAME cloaking
                     type: boolean
                   natives:
-                    description: Natives specifies native tracking protection (per-vendor)
+                    description: |-
+                      Natives specifies native tracking protection (per-vendor).
+                      Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                     items:
                       description: NativeEntry configures native tracker blocking
                         for a vendor
@@ -1353,7 +1360,9 @@ spec:
                         description: BlockBypass prevents bypassing parental controls
                         type: boolean
                       categories:
-                        description: Categories specifies content categories to block
+                        description: |-
+                          Categories specifies content categories to block.
+                          Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                         items:
                           description: CategoryEntry references a content category
                           properties:
@@ -1525,7 +1534,9 @@ spec:
                         description: SafeSearch enforces safe search on search engines
                         type: boolean
                       services:
-                        description: Services specifies specific services to block
+                        description: |-
+                          Services specifies specific services to block.
+                          Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                         items:
                           description: ServiceEntry references a specific service
                           properties:
@@ -1560,8 +1571,9 @@ spec:
                         description: AllowAffiliate allows affiliate & tracking links
                         type: boolean
                       blocklists:
-                        description: Blocklists specifies which ad/tracker blocklists
-                          to enable
+                        description: |-
+                          Blocklists specifies which ad/tracker blocklists to enable.
+                          Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                         items:
                           description: BlocklistEntry references a privacy blocklist
                           properties:
@@ -1583,8 +1595,9 @@ spec:
                           cloaking
                         type: boolean
                       natives:
-                        description: Natives specifies native tracking protection
-                          (per-vendor)
+                        description: |-
+                          Natives specifies native tracking protection (per-vendor).
+                          Omitting this field leaves the remote list unchanged. When it is set, only its active entries are sent and they replace the remote list, so an empty list, or one whose entries are all inactive, clears it.
                         items:
                           description: NativeEntry configures native tracker blocking
                             for a vendor
