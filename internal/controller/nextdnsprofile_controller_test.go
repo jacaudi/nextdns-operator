@@ -1810,10 +1810,8 @@ type mockNextDNSClient struct {
 	privacyConfig         *nextdns.PrivacyConfig
 	parentalControlConfig *nextdns.ParentalControlConfig
 	settingsConfig        *nextdns.SettingsConfig
-	settingsCSAM          *bool
 	blocklists            []string
 	natives               []string
-	denylistEntries       []nextdns.DomainEntry
 	syncedDenylist        []nextdns.DomainEntry
 
 	// Error injection
@@ -1906,7 +1904,6 @@ func (m *mockNextDNSClient) GetParentalControl(ctx context.Context, profileID st
 
 func (m *mockNextDNSClient) SyncDenylist(ctx context.Context, profileID string, entries []nextdns.DomainEntry) error {
 	m.syncDenylistCalled = true
-	m.denylistEntries = entries
 	m.syncedDenylist = entries
 	return nil
 }
@@ -1927,7 +1924,6 @@ func (m *mockNextDNSClient) GetAllowlist(ctx context.Context, profileID string) 
 func (m *mockNextDNSClient) UpdateSettings(ctx context.Context, profileID string, config *nextdns.SettingsConfig, csam *bool) error {
 	m.updateSettingsCalled = true
 	m.settingsConfig = config
-	m.settingsCSAM = csam
 	return nil
 }
 
@@ -3992,6 +3988,67 @@ func TestReadFullProfile_NilPointerReads(t *testing.T) {
 	assert.False(t, sec.DDNS)
 	assert.False(t, sec.Parking)
 	assert.False(t, sec.CSAM)
+}
+
+// nilReadClient wraps the mock and lets one top-level getter answer (nil, nil).
+type nilReadClient struct {
+	*nextdns.MockClient
+	nilOn string
+}
+
+func (c *nilReadClient) GetProfile(ctx context.Context, id string) (*sdknextdns.Profile, error) {
+	if c.nilOn == "profile" {
+		return nil, nil
+	}
+	return c.MockClient.GetProfile(ctx, id)
+}
+
+func (c *nilReadClient) GetSecurity(ctx context.Context, id string) (*sdknextdns.Security, error) {
+	if c.nilOn == "security" {
+		return nil, nil
+	}
+	return c.MockClient.GetSecurity(ctx, id)
+}
+
+func (c *nilReadClient) GetPrivacy(ctx context.Context, id string) (*sdknextdns.Privacy, error) {
+	if c.nilOn == "privacy" {
+		return nil, nil
+	}
+	return c.MockClient.GetPrivacy(ctx, id)
+}
+
+func (c *nilReadClient) GetParentalControl(ctx context.Context, id string) (*sdknextdns.ParentalControl, error) {
+	if c.nilOn == "parental control" {
+		return nil, nil
+	}
+	return c.MockClient.GetParentalControl(ctx, id)
+}
+
+func (c *nilReadClient) GetSettings(ctx context.Context, id string) (*sdknextdns.Settings, error) {
+	if c.nilOn == "settings" {
+		return nil, nil
+	}
+	return c.MockClient.GetSettings(ctx, id)
+}
+
+// TestReadFullProfile_NilTopLevelReads pins G14: a top-level read that answers
+// (nil, nil) must surface as an error, not a nil dereference.
+func TestReadFullProfile_NilTopLevelReads(t *testing.T) {
+	for _, thing := range []string{"profile", "security", "privacy", "parental control", "settings"} {
+		t.Run(thing, func(t *testing.T) {
+			mockNDS := nextdns.NewMockClient()
+			mockNDS.SetProfile("abc123", "Nil Top", "fp")
+			c := &nilReadClient{MockClient: mockNDS, nilOn: thing}
+			r := &NextDNSProfileReconciler{}
+
+			var err error
+			require.NotPanics(t, func() {
+				_, _, _, err = r.readFullProfile(t.Context(), c, "abc123")
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "get "+thing+": empty response")
+		})
+	}
 }
 
 // tldFoldFixture is a managed profile whose only TLD source is a NextDNSTLDList

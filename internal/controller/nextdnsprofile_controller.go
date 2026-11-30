@@ -283,7 +283,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			"profileID", profile.Status.ProfileID,
 			"allowlistCount", len(resolvedLists.Allowlist),
 			"denylistCount", len(resolvedLists.Denylist),
-			"tldCount", len(resolvedLists.TLDs))
+			"tldCount", countActiveEntries(resolvedLists.TLDs))
 	} else {
 		logger.Info("Managed profile status unchanged, skipping status update",
 			"profileID", profile.Status.ProfileID)
@@ -876,6 +876,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to get profile: %w", err)
 	}
+	if profile == nil {
+		return nil, "", nil, fmt.Errorf("get profile: empty response")
+	}
 	apiFingerprint := profile.Fingerprint
 	observed.Name = valueOr(profile.Name, "")
 
@@ -883,6 +886,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	security, err := ndClient.GetSecurity(ctx, profileID)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to get security: %w", err)
+	}
+	if security == nil {
+		return nil, "", nil, fmt.Errorf("get security: empty response")
 	}
 	observed.Security = &nextdnsv1alpha1.ObservedSecurity{
 		AIThreatDetection:       boolValue(security.AIThreatDetection, false),
@@ -914,6 +920,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to get privacy: %w", err)
 	}
+	if privacy == nil {
+		return nil, "", nil, fmt.Errorf("get privacy: empty response")
+	}
 	observed.Privacy = &nextdnsv1alpha1.ObservedPrivacy{
 		DisguisedTrackers: boolValue(privacy.DisguisedTrackers, false),
 		AllowAffiliate:    boolValue(privacy.AllowAffiliate, false),
@@ -942,6 +951,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	pc, err := ndClient.GetParentalControl(ctx, profileID)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to get parental control: %w", err)
+	}
+	if pc == nil {
+		return nil, "", nil, fmt.Errorf("get parental control: empty response")
 	}
 	observed.ParentalControl = &nextdnsv1alpha1.ObservedParentalControl{
 		SafeSearch:            boolValue(pc.SafeSearch, false),
@@ -1027,6 +1039,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 	settings, err := ndClient.GetSettings(ctx, profileID)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to get settings: %w", err)
+	}
+	if settings == nil {
+		return nil, "", nil, fmt.Errorf("get settings: empty response")
 	}
 	observed.Settings = &nextdnsv1alpha1.ObservedSettings{
 		Web3: boolValue(settings.Web3, false),
