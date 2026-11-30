@@ -1,7 +1,7 @@
 {{/*
 RBAC configuration for nextdns-operator
 AUTO-GENERATED from config/rbac/role.yaml - DO NOT EDIT MANUALLY
-Run 'make generate-helm-rbac' to regenerate after updating kubebuilder markers.
+Run 'task generate-helm-rbac' to regenerate after updating kubebuilder markers.
 */}}
 {{- define "nextdns-operator.values.rbac" -}}
 {{- if .Values.rbac.enabled }}
