@@ -68,6 +68,8 @@ type NextDNSProfileSpec struct {
 
 	// TLDListRefs references NextDNSTLDList resources
 	// TLDs from all referenced lists are merged
+	// Entries are sent as denylist entries (inactive ones as active: false).
+	// Referencing TLD lists makes the operator manage the whole remote denylist, as denylist and denylistRefs do.
 	// +optional
 	TLDListRefs []ListReference `json:"tldListRefs,omitempty"`
 
@@ -76,10 +78,14 @@ type NextDNSProfileSpec struct {
 	// ===========================================
 
 	// Denylist specifies inline domains to block (merged with DenylistRefs)
+	// Omitting this field (and its refs or TLD list refs) leaves the remote list unchanged.
+	// Setting an empty list with no refs explicitly clears the remote list.
 	// +optional
 	Denylist []DomainEntry `json:"denylist,omitempty"`
 
 	// Allowlist specifies inline domains to allow (merged with AllowlistRefs)
+	// Omitting this field (and its refs) leaves the remote list unchanged.
+	// Setting an empty list with no refs explicitly clears the remote list.
 	// +optional
 	Allowlist []DomainEntry `json:"allowlist,omitempty"`
 
@@ -145,18 +151,15 @@ type SecuritySpec struct {
 	// +optional
 	DNSRebinding *bool `json:"dnsRebinding,omitempty"`
 
-	// IDNHomographs blocks IDN homograph attacks
-	// +kubebuilder:default=true
+	// IDNHomographs is deprecated: ignored by NextDNS (the API always returns false and ignores writes). The operator no longer sends it.
 	// +optional
 	IDNHomographs *bool `json:"idnHomographs,omitempty"`
 
-	// Typosquatting blocks typosquatting domains
-	// +kubebuilder:default=true
+	// Typosquatting is deprecated: ignored by NextDNS (the API always returns false and ignores writes). The operator no longer sends it.
 	// +optional
 	Typosquatting *bool `json:"typosquatting,omitempty"`
 
-	// DGA blocks algorithmically-generated domains
-	// +kubebuilder:default=true
+	// DGA is deprecated: ignored by NextDNS (the API always returns false and ignores writes). The operator no longer sends it.
 	// +optional
 	DGA *bool `json:"dga,omitempty"`
 
@@ -175,10 +178,58 @@ type SecuritySpec struct {
 	// +optional
 	Parking *bool `json:"parking,omitempty"`
 
-	// CSAM blocks child sexual abuse material
+	// CSAM blocks child sexual abuse material. Alias of settings.csam; settings.csam takes precedence when set.
 	// +kubebuilder:default=true
 	// +optional
 	CSAM *bool `json:"csam,omitempty"`
+
+	// HighRiskTLDs blocks domains under top-level domains NextDNS rates as high risk. Unset leaves the NextDNS value unchanged.
+	// +optional
+	HighRiskTLDs *bool `json:"highRiskTlds,omitempty"`
+
+	// NewlyActiveDomains blocks domains that only recently started resolving. Unset leaves the NextDNS value unchanged.
+	// +optional
+	NewlyActiveDomains *bool `json:"newlyActiveDomains,omitempty"`
+
+	// AlgorithmicallyGeneratedDomains blocks algorithmically generated domains, as used by malware. Unset leaves the NextDNS value unchanged.
+	// +optional
+	AlgorithmicallyGeneratedDomains *bool `json:"algorithmicallyGeneratedDomains,omitempty"`
+
+	// FreeHostingDomains blocks sites on free hosting services, which are often abused for phishing. Unset leaves the NextDNS value unchanged.
+	// +optional
+	FreeHostingDomains *bool `json:"freeHostingDomains,omitempty"`
+
+	// TunnelingEndpoints blocks endpoints of DNS and VPN tunneling services. Unset leaves the NextDNS value unchanged.
+	// +optional
+	TunnelingEndpoints *bool `json:"tunnelingEndpoints,omitempty"`
+
+	// DataDropServices blocks file-drop and paste services often used to exfiltrate data. Unset leaves the NextDNS value unchanged.
+	// +optional
+	DataDropServices *bool `json:"dataDropServices,omitempty"`
+
+	// ResidentialHosting blocks domains hosted on residential IP addresses. Unset leaves the NextDNS value unchanged.
+	// +optional
+	ResidentialHosting *bool `json:"residentialHosting,omitempty"`
+
+	// UntrustedCertificates blocks domains that serve untrusted TLS certificates. Unset leaves the NextDNS value unchanged.
+	// +optional
+	UntrustedCertificates *bool `json:"untrustedCertificates,omitempty"`
+
+	// FastFluxNetworks blocks domains on fast-flux networks, whose IP addresses change rapidly. Unset leaves the NextDNS value unchanged.
+	// +optional
+	FastFluxNetworks *bool `json:"fastFluxNetworks,omitempty"`
+
+	// DNSDataExfiltration blocks DNS queries that look like data exfiltration. Unset leaves the NextDNS value unchanged.
+	// +optional
+	DNSDataExfiltration *bool `json:"dnsDataExfiltration,omitempty"`
+
+	// DNSPayloadDelivery blocks DNS responses used to deliver malicious payloads. Unset leaves the NextDNS value unchanged.
+	// +optional
+	DNSPayloadDelivery *bool `json:"dnsPayloadDelivery,omitempty"`
+
+	// DecentralizedWebGateways blocks gateways to decentralized web content. Unset leaves the NextDNS value unchanged.
+	// +optional
+	DecentralizedWebGateways *bool `json:"decentralizedWebGateways,omitempty"`
 }
 
 // PrivacySpec defines privacy and ad-blocking settings
@@ -200,6 +251,10 @@ type PrivacySpec struct {
 	// +kubebuilder:default=false
 	// +optional
 	AllowAffiliate *bool `json:"allowAffiliate,omitempty"`
+
+	// RotatingAdDomains blocks ad domains that rotate frequently. Unset leaves the NextDNS value unchanged.
+	// +optional
+	RotatingAdDomains *bool `json:"rotatingAdDomains,omitempty"`
 }
 
 // BlocklistEntry references a privacy blocklist
@@ -250,6 +305,61 @@ type ParentalControlSpec struct {
 	// +kubebuilder:default=false
 	// +optional
 	BlockBypass *bool `json:"blockBypass,omitempty"`
+
+	// Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
+	// The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+	// +optional
+	Recreation *RecreationSpec `json:"recreation,omitempty"`
+}
+
+// RecreationSpec is the weekly recreation schedule.
+type RecreationSpec struct {
+	// Timezone is an IANA time zone name, such as Europe/Paris.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Timezone string `json:"timezone"`
+
+	// Times lists the recreation interval for each day of the week.
+	// +kubebuilder:validation:Required
+	Times RecreationTimes `json:"times"`
+}
+
+// RecreationTimes holds the recreation interval of each day; omitted days have none.
+// The MinProperties marker sits on the type because controller-gen cannot apply
+// it to a field whose type is a named struct.
+// +kubebuilder:validation:MinProperties=1
+type RecreationTimes struct {
+	// +optional
+	Monday *RecreationInterval `json:"monday,omitempty"`
+	// +optional
+	Tuesday *RecreationInterval `json:"tuesday,omitempty"`
+	// +optional
+	Wednesday *RecreationInterval `json:"wednesday,omitempty"`
+	// +optional
+	Thursday *RecreationInterval `json:"thursday,omitempty"`
+	// +optional
+	Friday *RecreationInterval `json:"friday,omitempty"`
+	// +optional
+	Saturday *RecreationInterval `json:"saturday,omitempty"`
+	// +optional
+	Sunday *RecreationInterval `json:"sunday,omitempty"`
+}
+
+// RecreationTimePattern must equal the Pattern marker on RecreationInterval;
+// TestRecreationTimePatternMatchesCRD enforces it.
+const RecreationTimePattern = `^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
+
+// RecreationInterval is a start and end time of day.
+type RecreationInterval struct {
+	// Start is a time of day as HH:MM:SS (24-hour).
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
+	Start string `json:"start"`
+
+	// End is a time of day as HH:MM:SS (24-hour).
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
+	End string `json:"end"`
 }
 
 // CategoryEntry references a content category
@@ -263,8 +373,7 @@ type CategoryEntry struct {
 	// +optional
 	Active *bool `json:"active,omitempty"`
 
-	// Recreation indicates if this category allows recreation time exceptions.
-	// Note: Observe mode reads this from the API. Managed mode write support is deferred.
+	// Recreation lets this category through during the recreation schedule.
 	// +kubebuilder:default=false
 	// +optional
 	Recreation *bool `json:"recreation,omitempty"`
@@ -280,6 +389,11 @@ type ServiceEntry struct {
 	// +kubebuilder:default=true
 	// +optional
 	Active *bool `json:"active,omitempty"`
+
+	// Recreation lets this service through during the recreation schedule.
+	// +kubebuilder:default=false
+	// +optional
+	Recreation *bool `json:"recreation,omitempty"`
 }
 
 // SettingsSpec defines general profile settings
@@ -305,6 +419,11 @@ type SettingsSpec struct {
 	// +kubebuilder:default=false
 	// +optional
 	BAV *bool `json:"bav,omitempty"`
+
+	// CSAM blocks child sexual abuse material. Takes precedence over security.csam.
+	// Unset falls back to security.csam when the security section is set.
+	// +optional
+	CSAM *bool `json:"csam,omitempty"`
 }
 
 // LogsSpec configures logging settings

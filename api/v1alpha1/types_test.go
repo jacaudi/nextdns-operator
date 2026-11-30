@@ -3,6 +3,7 @@ package v1alpha1
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -360,12 +361,14 @@ func TestCategoryEntry(t *testing.T) {
 func TestServiceEntry(t *testing.T) {
 	active := true
 	entry := ServiceEntry{
-		ID:     "tiktok",
-		Active: &active,
+		ID:         "tiktok",
+		Active:     &active,
+		Recreation: new(true),
 	}
 
 	assert.Equal(t, "tiktok", entry.ID)
 	assert.True(t, *entry.Active)
+	assert.True(t, *entry.Recreation)
 }
 
 func TestSettingsSpec(t *testing.T) {
@@ -708,9 +711,13 @@ func TestSecuritySpec_DeepCopy_Independent(t *testing.T) {
 		Parking:                 &trueVal,
 		CSAM:                    &trueVal,
 		ThreatIntelligenceFeeds: &trueVal,
+		HighRiskTLDs:            new(true),
 	}
 
 	copied := original.DeepCopy()
+	*copied.HighRiskTLDs = false
+	assert.True(t, *original.HighRiskTLDs, "original HighRiskTLDs should still be true after mutating copy")
+	*copied.HighRiskTLDs = true
 
 	// Verify values match
 	assert.Equal(t, *original.AIThreatDetection, *copied.AIThreatDetection)
@@ -900,6 +907,85 @@ func TestPatternConstantsMatchCRDs(t *testing.T) {
 			assert.Equal(t, tt.want, node)
 		})
 	}
+}
+
+func TestParentalControlSpec_RecreationDeepCopy(t *testing.T) {
+	original := &ParentalControlSpec{
+		Recreation: &RecreationSpec{
+			Timezone: "Europe/Paris",
+			Times: RecreationTimes{
+				Monday: &RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+			},
+		},
+	}
+
+	copied := original.DeepCopy()
+	copied.Recreation.Times.Monday.Start = "09:00:00"
+	copied.Recreation.Timezone = "UTC"
+
+	assert.Equal(t, "18:00:00", original.Recreation.Times.Monday.Start)
+	assert.Equal(t, "Europe/Paris", original.Recreation.Timezone)
+}
+
+func TestRecreationTimePattern(t *testing.T) {
+	re := regexp.MustCompile(RecreationTimePattern)
+	for _, s := range []string{"18:00:00", "00:00:00", "23:59:59"} {
+		assert.True(t, re.MatchString(s), s)
+	}
+	for _, s := range []string{"18:00", "24:00:00", "7:00:00", "18:60:00", "18:00:60"} {
+		assert.False(t, re.MatchString(s), s)
+	}
+}
+
+// profileSpecProps loads the generated NextDNSProfile CRD and returns
+// spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.
+func profileSpecProps(t *testing.T) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", "nextdns.io_nextdnsprofiles.yaml"))
+	require.NoError(t, err)
+
+	var crd map[string]any
+	require.NoError(t, yaml.Unmarshal(raw, &crd))
+
+	versions, ok := dig(crd, "spec", "versions").([]any)
+	require.True(t, ok, "spec.versions")
+	require.NotEmpty(t, versions)
+	props, ok := dig(versions[0].(map[string]any), "schema", "openAPIV3Schema", "properties", "spec", "properties").(map[string]any)
+	require.True(t, ok, "spec.properties")
+	return props
+}
+
+func TestRecreationTimePatternMatchesCRD(t *testing.T) {
+	props := profileSpecProps(t)
+	got := dig(props, "parentalControl", "properties", "recreation", "properties", "times",
+		"properties", "monday", "properties", "start", "pattern")
+	assert.Equal(t, RecreationTimePattern, got)
+}
+
+func TestCRDDefaults_NewFieldsHaveNone(t *testing.T) {
+	props := profileSpecProps(t)
+
+	noDefault := [][]string{
+		{"privacy", "properties", "rotatingAdDomains"},
+		{"settings", "properties", "csam"},
+		{"parentalControl", "properties", "recreation"},
+	}
+	for _, f := range []string{
+		"highRiskTlds", "newlyActiveDomains", "algorithmicallyGeneratedDomains", "freeHostingDomains",
+		"tunnelingEndpoints", "dataDropServices", "residentialHosting", "untrustedCertificates",
+		"fastFluxNetworks", "dnsDataExfiltration", "dnsPayloadDelivery", "decentralizedWebGateways",
+		"idnHomographs", "typosquatting", "dga",
+	} {
+		noDefault = append(noDefault, []string{"security", "properties", f})
+	}
+	for _, path := range noDefault {
+		node, ok := dig(props, path...).(map[string]any)
+		require.True(t, ok, "%v present", path)
+		assert.NotContains(t, node, "default", "%v", path)
+	}
+
+	assert.Equal(t, true, dig(props, "security", "properties", "csam", "default"))
+	assert.Equal(t, false, dig(props, "parentalControl", "properties", "services", "items", "properties", "recreation", "default"))
 }
 
 // dig walks nested maps and returns nil when a key is missing.

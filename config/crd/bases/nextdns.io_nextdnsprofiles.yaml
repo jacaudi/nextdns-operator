@@ -51,8 +51,10 @@ spec:
             description: NextDNSProfileSpec defines the desired state of NextDNSProfile
             properties:
               allowlist:
-                description: Allowlist specifies inline domains to allow (merged with
-                  AllowlistRefs)
+                description: |-
+                  Allowlist specifies inline domains to allow (merged with AllowlistRefs)
+                  Omitting this field (and its refs) leaves the remote list unchanged.
+                  Setting an empty list with no refs explicitly clears the remote list.
                 items:
                   description: DomainEntry represents a domain in allow/deny lists
                   properties:
@@ -127,8 +129,10 @@ spec:
                 - name
                 type: object
               denylist:
-                description: Denylist specifies inline domains to block (merged with
-                  DenylistRefs)
+                description: |-
+                  Denylist specifies inline domains to block (merged with DenylistRefs)
+                  Omitting this field (and its refs or TLD list refs) leaves the remote list unchanged.
+                  Setting an empty list with no refs explicitly clears the remote list.
                 items:
                   description: DomainEntry represents a domain in allow/deny lists
                   properties:
@@ -207,14 +211,144 @@ spec:
                           type: string
                         recreation:
                           default: false
-                          description: |-
-                            Recreation indicates if this category allows recreation time exceptions.
-                            Note: Observe mode reads this from the API. Managed mode write support is deferred.
+                          description: Recreation lets this category through during
+                            the recreation schedule.
                           type: boolean
                       required:
                       - id
                       type: object
                     type: array
+                  recreation:
+                    description: |-
+                      Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
+                      The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+                    properties:
+                      times:
+                        description: Times lists the recreation interval for each
+                          day of the week.
+                        minProperties: 1
+                        properties:
+                          friday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          monday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          saturday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          sunday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          thursday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          tuesday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                          wednesday:
+                            description: RecreationInterval is a start and end time
+                              of day.
+                            properties:
+                              end:
+                                description: End is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                              start:
+                                description: Start is a time of day as HH:MM:SS (24-hour).
+                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                type: string
+                            required:
+                            - end
+                            - start
+                            type: object
+                        type: object
+                      timezone:
+                        description: Timezone is an IANA time zone name, such as Europe/Paris.
+                        minLength: 1
+                        type: string
+                    required:
+                    - times
+                    - timezone
+                    type: object
                   safeSearch:
                     default: false
                     description: SafeSearch enforces safe search on search engines
@@ -232,6 +366,11 @@ spec:
                           description: ID is the service identifier (e.g., "tiktok",
                             "youtube", "facebook")
                           type: string
+                        recreation:
+                          default: false
+                          description: Recreation lets this service through during
+                            the recreation schedule.
+                          type: boolean
                       required:
                       - id
                       type: object
@@ -292,6 +431,10 @@ spec:
                       - id
                       type: object
                     type: array
+                  rotatingAdDomains:
+                    description: RotatingAdDomains blocks ad domains that rotate frequently.
+                      Unset leaves the NextDNS value unchanged.
+                    type: boolean
                 type: object
               profileID:
                 description: |-
@@ -330,33 +473,76 @@ spec:
                     default: true
                     description: AIThreatDetection enables AI-based threat detection
                     type: boolean
+                  algorithmicallyGeneratedDomains:
+                    description: AlgorithmicallyGeneratedDomains blocks algorithmically
+                      generated domains, as used by malware. Unset leaves the NextDNS
+                      value unchanged.
+                    type: boolean
                   cryptojacking:
                     default: true
                     description: Cryptojacking blocks cryptomining scripts
                     type: boolean
                   csam:
                     default: true
-                    description: CSAM blocks child sexual abuse material
+                    description: CSAM blocks child sexual abuse material. Alias of
+                      settings.csam; settings.csam takes precedence when set.
+                    type: boolean
+                  dataDropServices:
+                    description: DataDropServices blocks file-drop and paste services
+                      often used to exfiltrate data. Unset leaves the NextDNS value
+                      unchanged.
                     type: boolean
                   ddns:
                     default: false
                     description: DDNS blocks dynamic DNS hostnames
                     type: boolean
+                  decentralizedWebGateways:
+                    description: DecentralizedWebGateways blocks gateways to decentralized
+                      web content. Unset leaves the NextDNS value unchanged.
+                    type: boolean
                   dga:
-                    default: true
-                    description: DGA blocks algorithmically-generated domains
+                    description: 'DGA is deprecated: ignored by NextDNS (the API always
+                      returns false and ignores writes). The operator no longer sends
+                      it.'
+                    type: boolean
+                  dnsDataExfiltration:
+                    description: DNSDataExfiltration blocks DNS queries that look
+                      like data exfiltration. Unset leaves the NextDNS value unchanged.
+                    type: boolean
+                  dnsPayloadDelivery:
+                    description: DNSPayloadDelivery blocks DNS responses used to deliver
+                      malicious payloads. Unset leaves the NextDNS value unchanged.
                     type: boolean
                   dnsRebinding:
                     default: true
                     description: DNSRebinding protects against DNS rebinding attacks
                     type: boolean
+                  fastFluxNetworks:
+                    description: FastFluxNetworks blocks domains on fast-flux networks,
+                      whose IP addresses change rapidly. Unset leaves the NextDNS
+                      value unchanged.
+                    type: boolean
+                  freeHostingDomains:
+                    description: FreeHostingDomains blocks sites on free hosting services,
+                      which are often abused for phishing. Unset leaves the NextDNS
+                      value unchanged.
+                    type: boolean
                   googleSafeBrowsing:
                     default: true
                     description: GoogleSafeBrowsing enables Google Safe Browsing protection
                     type: boolean
+                  highRiskTlds:
+                    description: HighRiskTLDs blocks domains under top-level domains
+                      NextDNS rates as high risk. Unset leaves the NextDNS value unchanged.
+                    type: boolean
                   idnHomographs:
-                    default: true
-                    description: IDNHomographs blocks IDN homograph attacks
+                    description: 'IDNHomographs is deprecated: ignored by NextDNS
+                      (the API always returns false and ignores writes). The operator
+                      no longer sends it.'
+                    type: boolean
+                  newlyActiveDomains:
+                    description: NewlyActiveDomains blocks domains that only recently
+                      started resolving. Unset leaves the NextDNS value unchanged.
                     type: boolean
                   nrd:
                     default: false
@@ -366,14 +552,27 @@ spec:
                     default: true
                     description: Parking blocks parked domains
                     type: boolean
+                  residentialHosting:
+                    description: ResidentialHosting blocks domains hosted on residential
+                      IP addresses. Unset leaves the NextDNS value unchanged.
+                    type: boolean
                   threatIntelligenceFeeds:
                     default: true
                     description: ThreatIntelligenceFeeds enables threat intelligence
                       feeds
                     type: boolean
+                  tunnelingEndpoints:
+                    description: TunnelingEndpoints blocks endpoints of DNS and VPN
+                      tunneling services. Unset leaves the NextDNS value unchanged.
+                    type: boolean
                   typosquatting:
-                    default: true
-                    description: Typosquatting blocks typosquatting domains
+                    description: 'Typosquatting is deprecated: ignored by NextDNS
+                      (the API always returns false and ignores writes). The operator
+                      no longer sends it.'
+                    type: boolean
+                  untrustedCertificates:
+                    description: UntrustedCertificates blocks domains that serve untrusted
+                      TLS certificates. Unset leaves the NextDNS value unchanged.
                     type: boolean
                 type: object
               settings:
@@ -394,6 +593,11 @@ spec:
                           silently
                         type: boolean
                     type: object
+                  csam:
+                    description: |-
+                      CSAM blocks child sexual abuse material. Takes precedence over security.csam.
+                      Unset falls back to security.csam when the security section is set.
+                    type: boolean
                   logs:
                     description: Logs configures query logging
                     properties:
@@ -453,6 +657,8 @@ spec:
                 description: |-
                   TLDListRefs references NextDNSTLDList resources
                   TLDs from all referenced lists are merged
+                  Entries are sent as denylist entries (inactive ones as active: false).
+                  Referencing TLD lists makes the operator manage the whole remote denylist, as denylist and denylistRefs do.
                 items:
                   description: ListReference references a list CRD (allowlist, denylist,
                     or TLD list)
@@ -576,7 +782,9 @@ spec:
                       type: object
                     type: array
                   blockedTLDs:
-                    description: BlockedTLDs contains observed blocked TLDs
+                    description: |-
+                      BlockedTLDs lists the active single-label entries of the remote denylist (TLD blocks).
+                      NextDNS stores TLD blocks in the denylist, so they also appear in denylist.
                     items:
                       type: string
                     type: array
@@ -728,9 +936,12 @@ spec:
                               type: boolean
                             id:
                               type: string
+                            recreation:
+                              type: boolean
                           required:
                           - active
                           - id
+                          - recreation
                           type: object
                         type: array
                       youtubeRestrictedMode:
@@ -769,9 +980,12 @@ spec:
                           - id
                           type: object
                         type: array
+                      rotatingAdDomains:
+                        type: boolean
                     required:
                     - allowAffiliate
                     - disguisedTrackers
+                    - rotatingAdDomains
                     type: object
                   rewrites:
                     description: Rewrites contains observed DNS rewrites
@@ -793,41 +1007,85 @@ spec:
                     properties:
                       aiThreatDetection:
                         type: boolean
+                      algorithmicallyGeneratedDomains:
+                        type: boolean
                       cryptojacking:
                         type: boolean
                       csam:
+                        description: CSAM is read from settings.csam (the two are
+                          aliases)
+                        type: boolean
+                      dataDropServices:
                         type: boolean
                       ddns:
                         type: boolean
+                      decentralizedWebGateways:
+                        type: boolean
                       dga:
+                        description: 'Deprecated: always false; NextDNS ignores this
+                          setting.'
+                        type: boolean
+                      dnsDataExfiltration:
+                        type: boolean
+                      dnsPayloadDelivery:
                         type: boolean
                       dnsRebinding:
                         type: boolean
+                      fastFluxNetworks:
+                        type: boolean
+                      freeHostingDomains:
+                        type: boolean
                       googleSafeBrowsing:
                         type: boolean
+                      highRiskTlds:
+                        type: boolean
                       idnHomographs:
+                        description: 'Deprecated: always false; NextDNS ignores this
+                          setting.'
+                        type: boolean
+                      newlyActiveDomains:
                         type: boolean
                       nrd:
                         type: boolean
                       parking:
                         type: boolean
+                      residentialHosting:
+                        type: boolean
                       threatIntelligenceFeeds:
                         type: boolean
+                      tunnelingEndpoints:
+                        type: boolean
                       typosquatting:
+                        description: 'Deprecated: always false; NextDNS ignores this
+                          setting.'
+                        type: boolean
+                      untrustedCertificates:
                         type: boolean
                     required:
                     - aiThreatDetection
+                    - algorithmicallyGeneratedDomains
                     - cryptojacking
                     - csam
+                    - dataDropServices
                     - ddns
+                    - decentralizedWebGateways
                     - dga
+                    - dnsDataExfiltration
+                    - dnsPayloadDelivery
                     - dnsRebinding
+                    - fastFluxNetworks
+                    - freeHostingDomains
                     - googleSafeBrowsing
+                    - highRiskTlds
                     - idnHomographs
+                    - newlyActiveDomains
                     - nrd
                     - parking
+                    - residentialHosting
                     - threatIntelligenceFeeds
+                    - tunnelingEndpoints
                     - typosquatting
+                    - untrustedCertificates
                     type: object
                   settings:
                     description: Settings contains observed general settings
@@ -843,6 +1101,8 @@ spec:
                         required:
                         - enabled
                         type: object
+                      csam:
+                        type: boolean
                       logs:
                         description: ObservedLogs represents observed logging settings
                         properties:
@@ -891,6 +1151,7 @@ spec:
                         type: boolean
                     required:
                     - bav
+                    - csam
                     - web3
                     type: object
                 type: object
@@ -1051,8 +1312,8 @@ spec:
                     type: array
                   blockedTLDs:
                     description: |-
-                      BlockedTLDs lists TLDs from the remote profile
-                      These must be placed in a NextDNSTLDList CR and referenced via spec.tldListRefs
+                      BlockedTLDs lists the remote TLD blocks.
+                      Place them in a NextDNSTLDList CR and reference it via spec.tldListRefs; they are not repeated in denylist.
                     items:
                       type: string
                     type: array
@@ -1106,14 +1367,159 @@ spec:
                               type: string
                             recreation:
                               default: false
-                              description: |-
-                                Recreation indicates if this category allows recreation time exceptions.
-                                Note: Observe mode reads this from the API. Managed mode write support is deferred.
+                              description: Recreation lets this category through during
+                                the recreation schedule.
                               type: boolean
                           required:
                           - id
                           type: object
                         type: array
+                      recreation:
+                        description: |-
+                          Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
+                          The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+                        properties:
+                          times:
+                            description: Times lists the recreation interval for each
+                              day of the week.
+                            minProperties: 1
+                            properties:
+                              friday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              monday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              saturday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              sunday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              thursday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              tuesday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                              wednesday:
+                                description: RecreationInterval is a start and end
+                                  time of day.
+                                properties:
+                                  end:
+                                    description: End is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                  start:
+                                    description: Start is a time of day as HH:MM:SS
+                                      (24-hour).
+                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                    type: string
+                                required:
+                                - end
+                                - start
+                                type: object
+                            type: object
+                          timezone:
+                            description: Timezone is an IANA time zone name, such
+                              as Europe/Paris.
+                            minLength: 1
+                            type: string
+                        required:
+                        - times
+                        - timezone
+                        type: object
                       safeSearch:
                         default: false
                         description: SafeSearch enforces safe search on search engines
@@ -1131,6 +1537,11 @@ spec:
                               description: ID is the service identifier (e.g., "tiktok",
                                 "youtube", "facebook")
                               type: string
+                            recreation:
+                              default: false
+                              description: Recreation lets this service through during
+                                the recreation schedule.
+                              type: boolean
                           required:
                           - id
                           type: object
@@ -1191,6 +1602,10 @@ spec:
                           - id
                           type: object
                         type: array
+                      rotatingAdDomains:
+                        description: RotatingAdDomains blocks ad domains that rotate
+                          frequently. Unset leaves the NextDNS value unchanged.
+                        type: boolean
                     type: object
                   rewrites:
                     description: Rewrites contains suggested DNS rewrites
@@ -1219,34 +1634,79 @@ spec:
                         default: true
                         description: AIThreatDetection enables AI-based threat detection
                         type: boolean
+                      algorithmicallyGeneratedDomains:
+                        description: AlgorithmicallyGeneratedDomains blocks algorithmically
+                          generated domains, as used by malware. Unset leaves the
+                          NextDNS value unchanged.
+                        type: boolean
                       cryptojacking:
                         default: true
                         description: Cryptojacking blocks cryptomining scripts
                         type: boolean
                       csam:
                         default: true
-                        description: CSAM blocks child sexual abuse material
+                        description: CSAM blocks child sexual abuse material. Alias
+                          of settings.csam; settings.csam takes precedence when set.
+                        type: boolean
+                      dataDropServices:
+                        description: DataDropServices blocks file-drop and paste services
+                          often used to exfiltrate data. Unset leaves the NextDNS
+                          value unchanged.
                         type: boolean
                       ddns:
                         default: false
                         description: DDNS blocks dynamic DNS hostnames
                         type: boolean
+                      decentralizedWebGateways:
+                        description: DecentralizedWebGateways blocks gateways to decentralized
+                          web content. Unset leaves the NextDNS value unchanged.
+                        type: boolean
                       dga:
-                        default: true
-                        description: DGA blocks algorithmically-generated domains
+                        description: 'DGA is deprecated: ignored by NextDNS (the API
+                          always returns false and ignores writes). The operator no
+                          longer sends it.'
+                        type: boolean
+                      dnsDataExfiltration:
+                        description: DNSDataExfiltration blocks DNS queries that look
+                          like data exfiltration. Unset leaves the NextDNS value unchanged.
+                        type: boolean
+                      dnsPayloadDelivery:
+                        description: DNSPayloadDelivery blocks DNS responses used
+                          to deliver malicious payloads. Unset leaves the NextDNS
+                          value unchanged.
                         type: boolean
                       dnsRebinding:
                         default: true
                         description: DNSRebinding protects against DNS rebinding attacks
+                        type: boolean
+                      fastFluxNetworks:
+                        description: FastFluxNetworks blocks domains on fast-flux
+                          networks, whose IP addresses change rapidly. Unset leaves
+                          the NextDNS value unchanged.
+                        type: boolean
+                      freeHostingDomains:
+                        description: FreeHostingDomains blocks sites on free hosting
+                          services, which are often abused for phishing. Unset leaves
+                          the NextDNS value unchanged.
                         type: boolean
                       googleSafeBrowsing:
                         default: true
                         description: GoogleSafeBrowsing enables Google Safe Browsing
                           protection
                         type: boolean
+                      highRiskTlds:
+                        description: HighRiskTLDs blocks domains under top-level domains
+                          NextDNS rates as high risk. Unset leaves the NextDNS value
+                          unchanged.
+                        type: boolean
                       idnHomographs:
-                        default: true
-                        description: IDNHomographs blocks IDN homograph attacks
+                        description: 'IDNHomographs is deprecated: ignored by NextDNS
+                          (the API always returns false and ignores writes). The operator
+                          no longer sends it.'
+                        type: boolean
+                      newlyActiveDomains:
+                        description: NewlyActiveDomains blocks domains that only recently
+                          started resolving. Unset leaves the NextDNS value unchanged.
                         type: boolean
                       nrd:
                         default: false
@@ -1256,14 +1716,28 @@ spec:
                         default: true
                         description: Parking blocks parked domains
                         type: boolean
+                      residentialHosting:
+                        description: ResidentialHosting blocks domains hosted on residential
+                          IP addresses. Unset leaves the NextDNS value unchanged.
+                        type: boolean
                       threatIntelligenceFeeds:
                         default: true
                         description: ThreatIntelligenceFeeds enables threat intelligence
                           feeds
                         type: boolean
+                      tunnelingEndpoints:
+                        description: TunnelingEndpoints blocks endpoints of DNS and
+                          VPN tunneling services. Unset leaves the NextDNS value unchanged.
+                        type: boolean
                       typosquatting:
-                        default: true
-                        description: Typosquatting blocks typosquatting domains
+                        description: 'Typosquatting is deprecated: ignored by NextDNS
+                          (the API always returns false and ignores writes). The operator
+                          no longer sends it.'
+                        type: boolean
+                      untrustedCertificates:
+                        description: UntrustedCertificates blocks domains that serve
+                          untrusted TLS certificates. Unset leaves the NextDNS value
+                          unchanged.
                         type: boolean
                     type: object
                   settings:
@@ -1282,6 +1756,11 @@ spec:
                               silently
                             type: boolean
                         type: object
+                      csam:
+                        description: |-
+                          CSAM blocks child sexual abuse material. Takes precedence over security.csam.
+                          Unset falls back to security.csam when the security section is set.
+                        type: boolean
                       logs:
                         description: Logs configures query logging
                         properties:

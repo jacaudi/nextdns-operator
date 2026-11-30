@@ -35,7 +35,8 @@ type ObservedConfig struct {
 	// +optional
 	Rewrites []ObservedRewriteEntry `json:"rewrites,omitempty"`
 
-	// BlockedTLDs contains observed blocked TLDs
+	// BlockedTLDs lists the active single-label entries of the remote denylist (TLD blocks).
+	// NextDNS stores TLD blocks in the denylist, so they also appear in denylist.
 	// +optional
 	BlockedTLDs []string `json:"blockedTLDs,omitempty"`
 }
@@ -47,19 +48,36 @@ type ObservedSecurity struct {
 	GoogleSafeBrowsing      bool `json:"googleSafeBrowsing"`
 	Cryptojacking           bool `json:"cryptojacking"`
 	DNSRebinding            bool `json:"dnsRebinding"`
-	IDNHomographs           bool `json:"idnHomographs"`
-	Typosquatting           bool `json:"typosquatting"`
-	DGA                     bool `json:"dga"`
-	NRD                     bool `json:"nrd"`
-	DDNS                    bool `json:"ddns"`
-	Parking                 bool `json:"parking"`
-	CSAM                    bool `json:"csam"`
+	// Deprecated: always false; NextDNS ignores this setting.
+	IDNHomographs bool `json:"idnHomographs"`
+	// Deprecated: always false; NextDNS ignores this setting.
+	Typosquatting bool `json:"typosquatting"`
+	// Deprecated: always false; NextDNS ignores this setting.
+	DGA     bool `json:"dga"`
+	NRD     bool `json:"nrd"`
+	DDNS    bool `json:"ddns"`
+	Parking bool `json:"parking"`
+	// CSAM is read from settings.csam (the two are aliases)
+	CSAM                            bool `json:"csam"`
+	HighRiskTLDs                    bool `json:"highRiskTlds"`
+	NewlyActiveDomains              bool `json:"newlyActiveDomains"`
+	AlgorithmicallyGeneratedDomains bool `json:"algorithmicallyGeneratedDomains"`
+	FreeHostingDomains              bool `json:"freeHostingDomains"`
+	TunnelingEndpoints              bool `json:"tunnelingEndpoints"`
+	DataDropServices                bool `json:"dataDropServices"`
+	ResidentialHosting              bool `json:"residentialHosting"`
+	UntrustedCertificates           bool `json:"untrustedCertificates"`
+	FastFluxNetworks                bool `json:"fastFluxNetworks"`
+	DNSDataExfiltration             bool `json:"dnsDataExfiltration"`
+	DNSPayloadDelivery              bool `json:"dnsPayloadDelivery"`
+	DecentralizedWebGateways        bool `json:"decentralizedWebGateways"`
 }
 
 // ObservedPrivacy represents observed privacy settings
 type ObservedPrivacy struct {
 	DisguisedTrackers bool                     `json:"disguisedTrackers"`
 	AllowAffiliate    bool                     `json:"allowAffiliate"`
+	RotatingAdDomains bool                     `json:"rotatingAdDomains"`
 	Blocklists        []ObservedBlocklistEntry `json:"blocklists,omitempty"`
 	Natives           []ObservedNativeEntry    `json:"natives,omitempty"`
 }
@@ -93,8 +111,9 @@ type ObservedCategoryEntry struct {
 
 // ObservedServiceEntry represents an observed blocked service
 type ObservedServiceEntry struct {
-	ID     string `json:"id"`
-	Active bool   `json:"active"`
+	ID         string `json:"id"`
+	Active     bool   `json:"active"`
+	Recreation bool   `json:"recreation"`
 }
 
 // ObservedRecreation represents observed recreation schedule settings
@@ -133,6 +152,7 @@ type ObservedSettings struct {
 	Performance *ObservedPerformance `json:"performance,omitempty"`
 	Web3        bool                 `json:"web3"`
 	BAV         bool                 `json:"bav"`
+	CSAM        bool                 `json:"csam"`
 }
 
 // ObservedLogs represents observed logging settings
@@ -205,8 +225,8 @@ type SuggestedSpec struct {
 	// +optional
 	Settings *SettingsSpec `json:"settings,omitempty"`
 
-	// BlockedTLDs lists TLDs from the remote profile
-	// These must be placed in a NextDNSTLDList CR and referenced via spec.tldListRefs
+	// BlockedTLDs lists the remote TLD blocks.
+	// Place them in a NextDNSTLDList CR and reference it via spec.tldListRefs; they are not repeated in denylist.
 	// +optional
 	BlockedTLDs []string `json:"blockedTLDs,omitempty"`
 }
