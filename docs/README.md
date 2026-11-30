@@ -216,7 +216,7 @@ List resources (`NextDNSAllowlist`, `NextDNSDenylist`, `NextDNSTLDList`) are **r
 **NextDNSProfile reconciliation:**
 
 1. Read the profile spec and resolve credentials from the referenced Secret
-2. Resolve all list references (`allowlistRefs`, `denylistRefs`, `tldListRefs`) and merge domains; TLD-list entries are merged into the denylist (inactive ones as `active: false`)
+2. Resolve all list references (`allowlistRefs`, `denylistRefs`, `tldListRefs`) and merge domains; TLD-list entries form the TLD piece of the denylist (inactive ones as `active: false`), managed separately from the domain entries (see [reference.md](reference.md))
 3. If `profileID` is set, adopt the existing profile; otherwise, create a new one
 4. Apply the merged configuration to the NextDNS API
 5. If `configMapRef.enabled`, create/update the ConfigMap with connection details

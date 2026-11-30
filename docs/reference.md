@@ -22,7 +22,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `profileID` | string | No | | Existing NextDNS profile ID to adopt. If unset, a new profile is created |
 | `allowlistRefs` | ListReference[] | No | | References to NextDNSAllowlist resources |
 | `denylistRefs` | ListReference[] | No | | References to NextDNSDenylist resources |
-| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag |
+| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag. A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list. |
 | `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs). An empty list with no `allowlistRefs` clears the remote allowlist; an absent field leaves it unchanged |
 | `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` |
 | `security` | SecuritySpec | No | | Threat protection settings (see below) |
@@ -31,6 +31,8 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `rewrites` | RewriteEntry[] | No | | DNS rewrite rules |
 | `settings` | SettingsSpec | No | | Logging, performance, and other options (see below) |
 | `configMapRef` | ConfigMapRef | No | | Enable ConfigMap creation with connection details |
+
+> **Upgrading from a release without `status.appliedTLDs`:** TLD entries an earlier release applied that are no longer in any TLD list stay on the remote denylist as ordinary entries; remove them in the dashboard.
 
 **SecuritySpec:**
 
@@ -143,7 +145,7 @@ At least one day must be set under `times`.
 | `aggregatedCounts.allowlistDomains` | int | Total allowlisted domains from all sources |
 | `aggregatedCounts.denylistDomains` | int | Total denylisted domains from all sources |
 | `aggregatedCounts.blockedTLDs` | int | Total blocked TLDs from all sources |
-| `appliedTLDs` | []string | The `NextDNSTLDList` entries the operator wrote to the remote denylist in its last sync. When the profile does not manage its domain entries, the operator replaces exactly these and keeps every other remote denylist entry |
+| `appliedTLDs` | []string | The `NextDNSTLDList` entries the operator wrote to the remote denylist in its last sync. When the profile does not manage its domain entries, the operator replaces exactly these and keeps every other remote denylist entry. A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list. |
 | `referencedResources.allowlists` | []ReferencedResourceStatus | Status of each referenced allowlist |
 | `referencedResources.denylists` | []ReferencedResourceStatus | Status of each referenced denylist |
 | `referencedResources.tldLists` | []ReferencedResourceStatus | Status of each referenced TLD list |

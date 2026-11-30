@@ -73,6 +73,7 @@ type NextDNSProfileSpec struct {
 	// and replaces only its own TLD entries.
 	// Removing every TLD list ref removes the TLD entries the operator applied.
 	// An ID in both a TLD list and the domain entries is sent once, with the TLD list's active flag.
+	// A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list.
 	// +optional
 	TLDListRefs []ListReference `json:"tldListRefs,omitempty"`
 
@@ -571,6 +572,7 @@ type NextDNSProfileStatus struct {
 	// AppliedTLDs lists the NextDNSTLDList entries the operator wrote to the remote denylist in its last sync.
 	// When the profile does not manage its domain entries (no denylist field and no denylistRefs),
 	// the operator replaces exactly these entries and keeps every other remote denylist entry.
+	// A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list.
 	// +optional
 	AppliedTLDs []string `json:"appliedTLDs,omitempty"`
 
