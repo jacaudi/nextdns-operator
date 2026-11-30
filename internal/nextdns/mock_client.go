@@ -30,9 +30,6 @@ type MockClient struct {
 	// Allowlists stores mock allowlists per profile
 	Allowlists map[string][]*nextdns.AllowlistEntry
 
-	// SecurityTLDs stores mock security TLDs per profile
-	SecurityTLDs map[string][]*nextdns.SecurityTLD
-
 	// PrivacyBlocklists stores mock privacy blocklists per profile
 	PrivacyBlocklists map[string][]*nextdns.PrivacyBlocklist
 
@@ -75,10 +72,8 @@ type MockClient struct {
 	GetParentalControlError           error
 	SyncDenylistError                 error
 	SyncAllowlistError                error
-	SyncSecurityTLDsError             error
 	GetDenylistError                  error
 	GetAllowlistError                 error
-	GetSecurityTLDsError              error
 	UpdateSettingsError               error
 	SyncRewritesError                 error
 	GetSettingsError                  error
@@ -111,7 +106,6 @@ func NewMockClient() *MockClient {
 		ParentalControl:           make(map[string]*nextdns.ParentalControl),
 		Denylists:                 make(map[string][]*nextdns.DenylistEntry),
 		Allowlists:                make(map[string][]*nextdns.AllowlistEntry),
-		SecurityTLDs:              make(map[string][]*nextdns.SecurityTLD),
 		PrivacyBlocklists:         make(map[string][]*nextdns.PrivacyBlocklist),
 		PrivacyNatives:            make(map[string][]*nextdns.PrivacyNative),
 		Settings:                  make(map[string]*nextdns.Settings),
@@ -418,25 +412,6 @@ func (m *MockClient) SyncAllowlist(ctx context.Context, profileID string, entrie
 	return nil
 }
 
-// SyncSecurityTLDs syncs mock security TLDs
-func (m *MockClient) SyncSecurityTLDs(ctx context.Context, profileID string, tlds []string) error {
-	m.recordCall("SyncSecurityTLDs", profileID, tlds)
-	if m.SyncSecurityTLDsError != nil {
-		return m.SyncSecurityTLDsError
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	var securityTLDs []*nextdns.SecurityTLD
-	for _, t := range tlds {
-		securityTLDs = append(securityTLDs, &nextdns.SecurityTLD{ID: t})
-	}
-	m.SecurityTLDs[profileID] = securityTLDs
-
-	return nil
-}
-
 // GetDenylist retrieves mock denylist
 func (m *MockClient) GetDenylist(ctx context.Context, profileID string) ([]*nextdns.DenylistEntry, error) {
 	m.recordCall("GetDenylist", profileID)
@@ -461,19 +436,6 @@ func (m *MockClient) GetAllowlist(ctx context.Context, profileID string) ([]*nex
 	defer m.mu.RUnlock()
 
 	return m.Allowlists[profileID], nil
-}
-
-// GetSecurityTLDs retrieves mock security TLDs
-func (m *MockClient) GetSecurityTLDs(ctx context.Context, profileID string) ([]*nextdns.SecurityTLD, error) {
-	m.recordCall("GetSecurityTLDs", profileID)
-	if m.GetSecurityTLDsError != nil {
-		return nil, m.GetSecurityTLDsError
-	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return m.SecurityTLDs[profileID], nil
 }
 
 // UpdateSettings updates mock settings. A non-nil config replaces the stored
@@ -714,7 +676,6 @@ func (m *MockClient) Reset() {
 	m.ParentalControl = make(map[string]*nextdns.ParentalControl)
 	m.Denylists = make(map[string][]*nextdns.DenylistEntry)
 	m.Allowlists = make(map[string][]*nextdns.AllowlistEntry)
-	m.SecurityTLDs = make(map[string][]*nextdns.SecurityTLD)
 	m.PrivacyBlocklists = make(map[string][]*nextdns.PrivacyBlocklist)
 	m.PrivacyNatives = make(map[string][]*nextdns.PrivacyNative)
 	m.Settings = make(map[string]*nextdns.Settings)
@@ -742,10 +703,8 @@ func (m *MockClient) Reset() {
 	m.GetParentalControlError = nil
 	m.SyncDenylistError = nil
 	m.SyncAllowlistError = nil
-	m.SyncSecurityTLDsError = nil
 	m.GetDenylistError = nil
 	m.GetAllowlistError = nil
-	m.GetSecurityTLDsError = nil
 	m.UpdateSettingsError = nil
 	m.SyncRewritesError = nil
 	m.GetSettingsError = nil

@@ -2,12 +2,14 @@ package controller
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
+	"github.com/jacaudi/nextdns-operator/internal/nextdns"
 )
 
 // formatProfileRefs formats profile references for display in status messages.
@@ -78,6 +80,24 @@ func countActiveTLDs(tlds []nextdnsv1alpha1.TLDEntry) int {
 		}
 	}
 	return count
+}
+
+// denylistWithTLDs merges TLD entries into the denylist, since the NextDNS API
+// has no separate TLD endpoint for this. Order is first occurrence across
+// denylist then tlds; a repeated Domain collapses into its first position and
+// is active if any occurrence is. The result is never nil.
+func denylistWithTLDs(denylist, tlds []nextdns.DomainEntry) []nextdns.DomainEntry {
+	out := make([]nextdns.DomainEntry, 0, len(denylist)+len(tlds))
+	pos := make(map[string]int, len(denylist)+len(tlds))
+	for _, e := range slices.Concat(denylist, tlds) {
+		if i, ok := pos[e.Domain]; ok {
+			out[i].Active = out[i].Active || e.Active
+			continue
+		}
+		pos[e.Domain] = len(out)
+		out = append(out, e)
+	}
+	return out
 }
 
 // setDeletionBlockedCondition sets the DeletionBlocked condition on a list resource.

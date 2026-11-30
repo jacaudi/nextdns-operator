@@ -278,18 +278,6 @@ func TestMockClient_SyncAllowlist(t *testing.T) {
 	assert.Equal(t, 2, activeCount)
 }
 
-func TestMockClient_SyncSecurityTLDs(t *testing.T) {
-	mock := NewMockClient()
-
-	tlds := []string{"xyz", "tk", "ml"}
-	err := mock.SyncSecurityTLDs(context.Background(), "profile-1", tlds)
-	require.NoError(t, err)
-
-	securityTLDs, err := mock.GetSecurityTLDs(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 3, len(securityTLDs))
-}
-
 func TestMockClient_UpdateParentalControl(t *testing.T) {
 	mock := NewMockClient()
 
@@ -573,29 +561,6 @@ func TestMockClient_GetAllowlist(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestMockClient_GetSecurityTLDs(t *testing.T) {
-	mock := NewMockClient()
-
-	// Test getting security TLDs when empty
-	tlds, err := mock.GetSecurityTLDs(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Nil(t, tlds)
-
-	// Sync some TLDs
-	err = mock.SyncSecurityTLDs(context.Background(), "profile-1", []string{"xyz", "tk"})
-	require.NoError(t, err)
-
-	// Now get them
-	tlds, err = mock.GetSecurityTLDs(context.Background(), "profile-1")
-	require.NoError(t, err)
-	assert.Equal(t, 2, len(tlds))
-
-	// Test error injection
-	mock.GetSecurityTLDsError = assert.AnError
-	_, err = mock.GetSecurityTLDs(context.Background(), "profile-1")
-	assert.Error(t, err)
-}
-
 func TestMockClient_UpdateProfile_NonExistent(t *testing.T) {
 	mock := NewMockClient()
 
@@ -695,14 +660,6 @@ func TestMockClient_SyncAllowlist_Error(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestMockClient_SyncSecurityTLDs_Error(t *testing.T) {
-	mock := NewMockClient()
-	mock.SyncSecurityTLDsError = assert.AnError
-
-	err := mock.SyncSecurityTLDs(context.Background(), "profile-1", []string{"xyz"})
-	assert.Error(t, err)
-}
-
 func TestMockClient_SyncPrivacyBlocklists_Error(t *testing.T) {
 	mock := NewMockClient()
 	mock.SyncPrivacyBlocklistsError = assert.AnError
@@ -727,9 +684,6 @@ func TestMockClient_EmptyListsSync(t *testing.T) {
 	require.NoError(t, err)
 
 	err = mock.SyncAllowlist(context.Background(), "profile-1", []DomainEntry{})
-	require.NoError(t, err)
-
-	err = mock.SyncSecurityTLDs(context.Background(), "profile-1", []string{})
 	require.NoError(t, err)
 
 	err = mock.SyncPrivacyBlocklists(context.Background(), "profile-1", []string{})

@@ -169,6 +169,18 @@
       {
         "active": false,
         "id": "inline-deny-off.example.com"
+      },
+      {
+        "active": true,
+        "id": "zip"
+      },
+      {
+        "active": true,
+        "id": "mov"
+      },
+      {
+        "active": false,
+        "id": "xyz"
       }
     ]
   },
@@ -191,18 +203,6 @@
       {
         "active": false,
         "id": "inline-allow-off.example.com"
-      }
-    ]
-  },
-  {
-    "method": "PUT",
-    "path": "/profiles/abc123/security/tlds",
-    "body": [
-      {
-        "id": "zip"
-      },
-      {
-        "id": "mov"
       }
     ]
   },

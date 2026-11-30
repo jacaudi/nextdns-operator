@@ -32,10 +32,8 @@ type ClientInterface interface {
 	// List operations
 	SyncDenylist(ctx context.Context, profileID string, entries []DomainEntry) error
 	SyncAllowlist(ctx context.Context, profileID string, entries []DomainEntry) error
-	SyncSecurityTLDs(ctx context.Context, profileID string, tlds []string) error
 	GetDenylist(ctx context.Context, profileID string) ([]*nextdns.DenylistEntry, error)
 	GetAllowlist(ctx context.Context, profileID string) ([]*nextdns.AllowlistEntry, error)
-	GetSecurityTLDs(ctx context.Context, profileID string) ([]*nextdns.SecurityTLD, error)
 
 	// Rewrite operations
 	SyncRewrites(ctx context.Context, profileID string, entries []RewriteEntry) error

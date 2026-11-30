@@ -411,32 +411,6 @@ func (c *Client) UpdateSettings(ctx context.Context, profileID string, config *S
 	return nil
 }
 
-// SyncSecurityTLDs synchronizes blocked TLDs for a profile
-func (c *Client) SyncSecurityTLDs(ctx context.Context, profileID string, tlds []string) error {
-	start := time.Now()
-
-	// Build the desired TLD list
-	securityTLDs := make([]*nextdns.SecurityTLD, 0, len(tlds))
-	for _, tld := range tlds {
-		securityTLDs = append(securityTLDs, &nextdns.SecurityTLD{
-			ID: tld,
-		})
-	}
-
-	// Create/update the TLD list (PUT replaces the entire list)
-	createRequest := &nextdns.CreateSecurityTLDsRequest{
-		ProfileID:    profileID,
-		SecurityTLDs: securityTLDs,
-	}
-	if err := c.client.SecurityTLDs.Create(ctx, createRequest); err != nil {
-		metrics.RecordAPIRequest("SyncSecurityTLDs", time.Since(start).Seconds(), false)
-		return fmt.Errorf("failed to sync security TLDs: %w", err)
-	}
-
-	metrics.RecordAPIRequest("SyncSecurityTLDs", time.Since(start).Seconds(), true)
-	return nil
-}
-
 // UpdateParentalControl updates parental control settings for a profile
 func (c *Client) UpdateParentalControl(ctx context.Context, profileID string, config *ParentalControlConfig) error {
 	if config == nil {
@@ -579,23 +553,6 @@ func (c *Client) GetAllowlist(ctx context.Context, profileID string) ([]*nextdns
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to get allowlist: %w", err)
-	}
-
-	return list, nil
-}
-
-// GetSecurityTLDs retrieves the current blocked TLDs for a profile
-func (c *Client) GetSecurityTLDs(ctx context.Context, profileID string) ([]*nextdns.SecurityTLD, error) {
-	start := time.Now()
-	request := &nextdns.ListSecurityTLDsRequest{
-		ProfileID: profileID,
-	}
-
-	list, err := c.client.SecurityTLDs.List(ctx, request)
-	metrics.RecordAPIRequest("GetSecurityTLDs", time.Since(start).Seconds(), err == nil)
-
-	if err != nil {
-		return nil, fmt.Errorf("failed to get security TLDs: %w", err)
 	}
 
 	return list, nil

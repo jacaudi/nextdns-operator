@@ -112,7 +112,7 @@ func TestResolvedLists(t *testing.T) {
 			{Domain: "bad.com", Active: true},
 			{Domain: "blocked.com", Active: true},
 		},
-		TLDs: []string{"xyz", "tk"},
+		TLDs: []nextdns.DomainEntry{{Domain: "xyz", Active: true}, {Domain: "tk", Active: true}},
 		ResourceStatus: &nextdnsv1alpha1.ReferencedResources{
 			Allowlists: []nextdnsv1alpha1.ReferencedResourceStatus{
 				{Name: "allowlist-1", Namespace: "default", Ready: true, Count: 2},
@@ -395,11 +395,11 @@ func TestResolveListReferences(t *testing.T) {
 	assertContainsDomainEntry(t, resolved.Denylist, "blocked2.com", true)
 	assertContainsDomainEntry(t, resolved.Denylist, "inline-blocked.com", true)
 
-	// Check TLDs (TLDs stay as strings, only active ones are included since NextDNS API doesn't support active field for TLDs)
-	assert.Equal(t, 2, len(resolved.TLDs))
-	assert.Contains(t, resolved.TLDs, "xyz")
-	assert.Contains(t, resolved.TLDs, "tk")
-	assert.NotContains(t, resolved.TLDs, "ml")
+	// Check TLDs (every entry is kept; inactive ones carry Active=false)
+	assert.Equal(t, 3, len(resolved.TLDs))
+	assertContainsDomainEntry(t, resolved.TLDs, "xyz", true)
+	assertContainsDomainEntry(t, resolved.TLDs, "tk", true)
+	assertContainsDomainEntry(t, resolved.TLDs, "ml", false)
 
 	// Check resource status
 	assert.Equal(t, 1, len(resolved.ResourceStatus.Allowlists))
@@ -1114,7 +1114,7 @@ func TestSyncWithNextDNS_CreateNewProfile(t *testing.T) {
 	lists := &ResolvedLists{
 		Allowlist: []nextdns.DomainEntry{{Domain: "allowed.com", Active: true}},
 		Denylist:  []nextdns.DomainEntry{{Domain: "blocked.com", Active: true}},
-		TLDs:      []string{"xyz"},
+		TLDs:      []nextdns.DomainEntry{{Domain: "xyz", Active: true}},
 	}
 
 	err := reconciler.syncWithNextDNS(ctx, profile, "test-api-key", lists)
@@ -1129,7 +1129,7 @@ func TestSyncWithNextDNS_CreateNewProfile(t *testing.T) {
 	assert.True(t, mockClient.updateProfileCalled)
 	assert.True(t, mockClient.syncDenylistCalled)
 	assert.True(t, mockClient.syncAllowlistCalled)
-	assert.True(t, mockClient.syncSecurityTLDsCalled)
+	assert.Contains(t, mockClient.syncedDenylist, nextdns.DomainEntry{Domain: "xyz", Active: true})
 }
 
 func TestSyncWithNextDNS_AdoptExistingProfile(t *testing.T) {
@@ -1166,7 +1166,7 @@ func TestSyncWithNextDNS_AdoptExistingProfile(t *testing.T) {
 	lists := &ResolvedLists{
 		Allowlist: []nextdns.DomainEntry{},
 		Denylist:  []nextdns.DomainEntry{},
-		TLDs:      []string{},
+		TLDs:      []nextdns.DomainEntry{},
 	}
 
 	err := reconciler.syncWithNextDNS(ctx, profile, "test-api-key", lists)
@@ -1800,7 +1800,6 @@ type mockNextDNSClient struct {
 	updateSettingsCalled        bool
 	syncDenylistCalled          bool
 	syncAllowlistCalled         bool
-	syncSecurityTLDsCalled      bool
 	syncPrivacyBlocklistsCalled bool
 	syncPrivacyNativesCalled    bool
 
@@ -1815,6 +1814,7 @@ type mockNextDNSClient struct {
 	blocklists            []string
 	natives               []string
 	denylistEntries       []nextdns.DomainEntry
+	syncedDenylist        []nextdns.DomainEntry
 
 	// Error injection
 	createProfileError error
@@ -1907,16 +1907,12 @@ func (m *mockNextDNSClient) GetParentalControl(ctx context.Context, profileID st
 func (m *mockNextDNSClient) SyncDenylist(ctx context.Context, profileID string, entries []nextdns.DomainEntry) error {
 	m.syncDenylistCalled = true
 	m.denylistEntries = entries
+	m.syncedDenylist = entries
 	return nil
 }
 
 func (m *mockNextDNSClient) SyncAllowlist(ctx context.Context, profileID string, entries []nextdns.DomainEntry) error {
 	m.syncAllowlistCalled = true
-	return nil
-}
-
-func (m *mockNextDNSClient) SyncSecurityTLDs(ctx context.Context, profileID string, tlds []string) error {
-	m.syncSecurityTLDsCalled = true
 	return nil
 }
 
@@ -1926,10 +1922,6 @@ func (m *mockNextDNSClient) GetDenylist(ctx context.Context, profileID string) (
 
 func (m *mockNextDNSClient) GetAllowlist(ctx context.Context, profileID string) ([]*sdknextdns.AllowlistEntry, error) {
 	return []*sdknextdns.AllowlistEntry{}, nil
-}
-
-func (m *mockNextDNSClient) GetSecurityTLDs(ctx context.Context, profileID string) ([]*sdknextdns.SecurityTLD, error) {
-	return []*sdknextdns.SecurityTLD{}, nil
 }
 
 func (m *mockNextDNSClient) UpdateSettings(ctx context.Context, profileID string, config *nextdns.SettingsConfig, csam *bool) error {
@@ -4006,4 +3998,130 @@ func TestReadFullProfile_NilPointerReads(t *testing.T) {
 	assert.False(t, sec.DDNS)
 	assert.False(t, sec.Parking)
 	assert.False(t, sec.CSAM)
+}
+
+// tldFoldFixture is a managed profile whose only TLD source is a NextDNSTLDList
+// with one default-active, one explicitly inactive entry.
+func tldFoldFixture(t *testing.T) (*NextDNSProfileReconciler, *nextdns.MockClient, client.Client) {
+	t.Helper()
+	scheme := newTestScheme()
+
+	profile := &nextdnsv1alpha1.NextDNSProfile{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "fold", Namespace: "default", Generation: 1,
+			Finalizers: []string{FinalizerName},
+		},
+		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
+			Name:           "Fold",
+			ProfileID:      "abc123",
+			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-secret"},
+			Denylist:       []nextdnsv1alpha1.DomainEntry{{Domain: "bad.example"}},
+			TLDListRefs:    []nextdnsv1alpha1.ListReference{{Name: "risky"}},
+		},
+	}
+	tldList := &nextdnsv1alpha1.NextDNSTLDList{
+		ObjectMeta: metav1.ObjectMeta{Name: "risky", Namespace: "default"},
+		Spec: nextdnsv1alpha1.NextDNSTLDListSpec{TLDs: []nextdnsv1alpha1.TLDEntry{
+			{TLD: "zip"},
+			{TLD: "xyz", Active: new(false)},
+		}},
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "nextdns-secret", Namespace: "default"},
+		Data:       map[string][]byte{"api-key": []byte("test-api-key")},
+	}
+
+	k8s := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(profile, tldList, secret).
+		WithStatusSubresource(profile).
+		Build()
+
+	mock := nextdns.NewMockClient()
+	mock.SetProfile("abc123", "Fold", "fp")
+
+	r := &NextDNSProfileReconciler{
+		Client: k8s,
+		Scheme: scheme,
+		ClientFactory: func(string) (nextdns.ClientInterface, error) {
+			return mock, nil
+		},
+	}
+	return r, mock, k8s
+}
+
+func TestSyncWithNextDNS_TLDsFoldedIntoDenylist(t *testing.T) {
+	r, mock, _ := tldFoldFixture(t)
+
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "fold", Namespace: "default"}})
+	require.NoError(t, err)
+
+	var got []nextdns.DomainEntry
+	for _, e := range mock.Denylists["abc123"] {
+		got = append(got, nextdns.DomainEntry{Domain: e.ID, Active: *e.Active})
+	}
+	assert.Equal(t, []nextdns.DomainEntry{
+		{Domain: "bad.example", Active: true},
+		{Domain: "zip", Active: true},
+		{Domain: "xyz", Active: false},
+	}, got)
+
+	for _, call := range mock.Calls {
+		assert.NotContains(t, call.Method, "TLD")
+	}
+}
+
+func TestReconcile_TLDCountsActiveOnly(t *testing.T) {
+	r, _, k8s := tldFoldFixture(t)
+	key := types.NamespacedName{Name: "fold", Namespace: "default"}
+
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	got := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, k8s.Get(t.Context(), key, got))
+	require.NotNil(t, got.Status.AggregatedCounts)
+	assert.Equal(t, 1, got.Status.AggregatedCounts.BlockedTLDs)
+	require.NotNil(t, got.Status.ReferencedResources)
+	require.Len(t, got.Status.ReferencedResources.TLDLists, 1)
+	assert.Equal(t, 1, got.Status.ReferencedResources.TLDLists[0].Count)
+}
+
+// TestReadFullProfile_TLDsAndUnsuggestableEntries pins G4/G15: single-label
+// denylist entries are the observed blocked TLDs, and entries the spec cannot
+// express stay out of suggestedSpec so the status write validates.
+func TestReadFullProfile_TLDsAndUnsuggestableEntries(t *testing.T) {
+	mock := nextdns.NewMockClient()
+	mock.SetProfile("abc123", "Observe", "fp")
+	mock.Denylists["abc123"] = []*sdknextdns.DenylistEntry{
+		{ID: "zip", Active: new(true)},
+		{ID: "bad.example", Active: new(true)},
+		{ID: "xyz", Active: new(false)},
+		{ID: "example.xn--p1ai", Active: new(true)},
+	}
+	mock.Allowlists["abc123"] = []*sdknextdns.AllowlistEntry{
+		{ID: "under_score.example", Active: new(true)},
+		{ID: "ok.example", Active: new(true)},
+	}
+
+	r := &NextDNSProfileReconciler{}
+	observed, _, _, err := r.readFullProfile(t.Context(), mock, "abc123")
+	require.NoError(t, err)
+
+	assert.Equal(t, []nextdnsv1alpha1.ObservedDomainEntry{
+		{Domain: "zip", Active: true},
+		{Domain: "bad.example", Active: true},
+		{Domain: "xyz", Active: false},
+		{Domain: "example.xn--p1ai", Active: true},
+	}, observed.Denylist)
+	assert.Equal(t, []nextdnsv1alpha1.ObservedDomainEntry{
+		{Domain: "under_score.example", Active: true},
+		{Domain: "ok.example", Active: true},
+	}, observed.Allowlist)
+	assert.Equal(t, []string{"zip"}, observed.BlockedTLDs)
+
+	suggested := buildSuggestedSpec(observed)
+	assert.Equal(t, []string{"zip"}, suggested.BlockedTLDs)
+	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "bad.example", Active: new(true)}}, suggested.Denylist)
+	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example", Active: new(true)}}, suggested.Allowlist)
 }
