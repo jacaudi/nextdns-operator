@@ -255,8 +255,10 @@ func defaultsSpec() nextdnsv1alpha1.NextDNSProfileSpec {
 			Categories: []nextdnsv1alpha1.CategoryEntry{{ID: "porn", Active: new(false)}},
 			Services:   []nextdnsv1alpha1.ServiceEntry{{ID: "tiktok", Active: new(false)}},
 		},
-		Settings: &nextdnsv1alpha1.SettingsSpec{},
-		Rewrites: []nextdnsv1alpha1.RewriteEntry{},
+		Settings:  &nextdnsv1alpha1.SettingsSpec{},
+		Rewrites:  []nextdnsv1alpha1.RewriteEntry{},
+		Denylist:  []nextdnsv1alpha1.DomainEntry{},
+		Allowlist: []nextdnsv1alpha1.DomainEntry{},
 	}
 }
 
@@ -347,7 +349,7 @@ func TestReconcileRequestBodies(t *testing.T) {
 				WithScheme(scheme).
 				WithObjects(append(referencedLists(), profile, secret)...).
 				WithStatusSubresource(profile).
-				WithInterceptorFuncs(interceptor.Funcs{Get: keepEmptyRewrites(tc.spec.Rewrites)}).
+				WithInterceptorFuncs(interceptor.Funcs{Get: keepEmptyLists(tc.spec)}).
 				Build()
 
 			reconciler := &NextDNSProfileReconciler{
@@ -379,17 +381,28 @@ func TestReconcileRequestBodies(t *testing.T) {
 	}
 }
 
-// keepEmptyRewrites restores an explicit `rewrites: []` on Get. The fake
-// client round-trips objects through encoding/json, whose omitempty turns []
-// into nil; a real API server returns the [] the user wrote, which the
-// operator treats as "clear every remote rewrite".
-func keepEmptyRewrites(rewrites []nextdnsv1alpha1.RewriteEntry) func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+// keepEmptyLists restores an explicit `rewrites: []`, `denylist: []` or
+// `allowlist: []` on Get. The fake client round-trips objects through
+// encoding/json, whose omitempty turns [] into nil; a real API server returns
+// the [] the user wrote, which the operator treats as "clear every remote
+// entry".
+func keepEmptyLists(spec nextdnsv1alpha1.NextDNSProfileSpec) func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 	return func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 		if err := c.Get(ctx, key, obj, opts...); err != nil {
 			return err
 		}
-		if p, ok := obj.(*nextdnsv1alpha1.NextDNSProfile); ok && rewrites != nil && len(rewrites) == 0 {
+		p, ok := obj.(*nextdnsv1alpha1.NextDNSProfile)
+		if !ok {
+			return nil
+		}
+		if spec.Rewrites != nil && len(spec.Rewrites) == 0 {
 			p.Spec.Rewrites = []nextdnsv1alpha1.RewriteEntry{}
+		}
+		if spec.Denylist != nil && len(spec.Denylist) == 0 {
+			p.Spec.Denylist = []nextdnsv1alpha1.DomainEntry{}
+		}
+		if spec.Allowlist != nil && len(spec.Allowlist) == 0 {
+			p.Spec.Allowlist = []nextdnsv1alpha1.DomainEntry{}
 		}
 		return nil
 	}

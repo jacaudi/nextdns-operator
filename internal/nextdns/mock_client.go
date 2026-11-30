@@ -356,19 +356,21 @@ func (m *MockClient) UpdateParentalControl(ctx context.Context, profileID string
 		m.ParentalControl[profileID].Recreation = config.Recreation.sdkRecreation()
 	}
 
-	// Store categories
-	var cats []*nextdns.ParentalControlCategoryEntry
-	for _, c := range config.Categories {
-		cats = append(cats, &nextdns.ParentalControlCategoryEntry{ID: c.ID, Active: new(true), Recreation: new(c.Recreation)})
+	// Store categories and services only when the config carries them (nil = not sent).
+	if config.Categories != nil {
+		cats := make([]*nextdns.ParentalControlCategoryEntry, 0, len(config.Categories))
+		for _, c := range config.Categories {
+			cats = append(cats, &nextdns.ParentalControlCategoryEntry{ID: c.ID, Active: new(true), Recreation: new(c.Recreation)})
+		}
+		m.ParentalControlCategories[profileID] = cats
 	}
-	m.ParentalControlCategories[profileID] = cats
-
-	// Store services
-	var svcs []*nextdns.ParentalControlServiceEntry
-	for _, s := range config.Services {
-		svcs = append(svcs, &nextdns.ParentalControlServiceEntry{ID: s.ID, Active: new(true), Recreation: new(s.Recreation)})
+	if config.Services != nil {
+		svcs := make([]*nextdns.ParentalControlServiceEntry, 0, len(config.Services))
+		for _, s := range config.Services {
+			svcs = append(svcs, &nextdns.ParentalControlServiceEntry{ID: s.ID, Active: new(true), Recreation: new(s.Recreation)})
+		}
+		m.ParentalControlServices[profileID] = svcs
 	}
-	m.ParentalControlServices[profileID] = svcs
 
 	return nil
 }

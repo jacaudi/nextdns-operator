@@ -139,3 +139,17 @@ func findRefsForList(
 
 	return refs
 }
+
+// mergedListToSync decides what a list sync sends. Entries win. With none,
+// an explicit empty inline list (inline) and no refs of any kind (refs == 0)
+// is a deliberate clear, so it returns a non-nil empty slice. Otherwise it
+// returns nil, which the caller treats as "leave the remote list alone".
+func mergedListToSync(merged []nextdns.DomainEntry, inline bool, refs int) []nextdns.DomainEntry {
+	if len(merged) > 0 {
+		return merged
+	}
+	if inline && refs == 0 {
+		return []nextdns.DomainEntry{}
+	}
+	return nil
+}

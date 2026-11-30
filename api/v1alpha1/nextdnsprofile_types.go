@@ -79,7 +79,7 @@ type NextDNSProfileSpec struct {
 
 	// Denylist specifies inline domains to block (merged with DenylistRefs)
 	// Omitting this field (and its refs or TLD list refs) leaves the remote list unchanged.
-	// Setting an empty list with no refs explicitly clears the remote list.
+	// Setting an empty list with no refs or TLD list refs explicitly clears the remote list.
 	// +optional
 	Denylist []DomainEntry `json:"denylist,omitempty"`
 

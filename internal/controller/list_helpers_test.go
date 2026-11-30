@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +56,41 @@ func TestDenylistWithTLDs(t *testing.T) {
 			got := denylistWithTLDs(tt.denylist, tt.tlds)
 			require.NotNil(t, got)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestMergedListToSync(t *testing.T) {
+	a := []nextdns.DomainEntry{{Domain: "a", Active: true}}
+	tests := []struct {
+		name    string
+		merged  []nextdns.DomainEntry
+		inline  bool
+		refs    int
+		want    []nextdns.DomainEntry
+		wantNil bool
+	}{
+		{name: "entries win", merged: a, want: a},
+		{name: "explicit empty, no refs", merged: []nextdns.DomainEntry{}, inline: true, want: []nextdns.DomainEntry{}},
+		{name: "explicit empty, ref present", merged: []nextdns.DomainEntry{}, inline: true, refs: 1, wantNil: true},
+		{name: "absent", merged: []nextdns.DomainEntry{}, wantNil: true},
+		{name: "nil merged, explicit empty", merged: nil, inline: true, want: []nextdns.DomainEntry{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergedListToSync(tc.merged, tc.inline, tc.refs)
+			if tc.wantNil {
+				if got != nil {
+					t.Fatalf("got %v, want nil", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("got nil, want non-nil")
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
 		})
 	}
 }
