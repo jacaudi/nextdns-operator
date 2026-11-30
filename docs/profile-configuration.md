@@ -52,7 +52,7 @@ envFrom:
 
 Observe mode lets you safely adopt an existing NextDNS profile into GitOps management without modifying it. The operator reads the full remote profile configuration and stores it in `status.observedConfig`, but never writes any changes back to NextDNS.
 
-The `observedConfig` captures the complete profile state: security, privacy (blocklists, natives), parental control (including blockBypass and recreation schedules), denylist, allowlist, rewrites, settings (logs with location and drop fields, block page, performance, web3), blocked TLDs, and DNS setup endpoints (IPv4, IPv6, LinkedIP, DNSCrypt).
+The `observedConfig` captures the complete profile state: security, privacy (blocklists, natives), parental control (including blockBypass and recreation schedules), denylist, allowlist, rewrites, settings (logs with location and drop fields, block page, performance, web3), blocked TLDs (active single-label entries of the remote denylist; they also appear in `observedConfig.denylist`), and DNS setup endpoints (IPv4, IPv6, LinkedIP, DNSCrypt).
 
 This is useful when you have profiles already configured through the NextDNS dashboard and want to bring them under declarative management without risk of accidentally overwriting settings.
 
@@ -92,7 +92,8 @@ The `observedConfig` also includes a `setup` section with DNS endpoint informati
 
 > **Limitations:** Some fields cannot be derived from the NextDNS API and are omitted from `suggestedSpec`:
 > - `settings.logs.logClientsIPs` and `settings.logs.logDomains` -- not exposed by the API
-> - `blockedTLDs` are included for reference but must be placed in a `NextDNSTLDList` CR and referenced via `spec.tldListRefs`
+> - `blockedTLDs` lists the remote TLD blocks. To manage them, put them in a `NextDNSTLDList` and reference it via `spec.tldListRefs`; they are not repeated in `suggestedSpec.denylist`, and `spec.denylist` rejects single-label IDs. Inactive TLD entries appear only in `observedConfig.denylist`
+> - Remote denylist and allowlist entries whose ID fits the `domain` pattern are suggested; others (for example punycode TLDs or underscore names) are observed in `observedConfig` but not suggested
 
 ### Transitioning to Managed Mode
 

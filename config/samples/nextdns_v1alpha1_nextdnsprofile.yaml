@@ -32,9 +32,8 @@ spec:
     googleSafeBrowsing: true
     cryptojacking: true
     dnsRebinding: true
-    idnHomographs: true
-    typosquatting: true
-    dga: true
+    highRiskTlds: true
+    # Optional, unset keeps the NextDNS value: newlyActiveDomains, algorithmicallyGeneratedDomains, freeHostingDomains, tunnelingEndpoints, dataDropServices, residentialHosting, untrustedCertificates, fastFluxNetworks, dnsDataExfiltration, dnsPayloadDelivery, decentralizedWebGateways
     nrd: false
     ddns: false
     parking: true
@@ -47,9 +46,26 @@ spec:
       - id: oisd
     disguisedTrackers: true
     allowAffiliate: false
+    rotatingAdDomains: true
+
+  # Parental control: recreation flags plus the weekly recreation schedule
+  parentalControl:
+    categories:
+      - id: gambling
+        recreation: true
+    services:
+      - id: tiktok
+        recreation: true
+    recreation:
+      timezone: Europe/Paris
+      times:
+        monday:
+          start: "18:00:00"
+          end: "20:00:00"
 
   # General settings
   settings:
+    csam: true
     logs:
       enabled: true
       retention: "30d"
