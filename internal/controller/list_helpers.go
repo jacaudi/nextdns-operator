@@ -82,8 +82,9 @@ func countActiveTLDs(tlds []nextdnsv1alpha1.TLDEntry) int {
 	return count
 }
 
-// denylistWithTLDs merges TLD entries into the denylist, since the NextDNS API
-// has no separate TLD endpoint for this. Order is first occurrence across
+// denylistWithTLDs merges TLD entries into the denylist. NextDNS stores TLD
+// blocks in the denylist; the separate /security/tlds endpoint is deprecated,
+// and a denylist PUT would overwrite anything written through it. Order is first occurrence across
 // denylist then tlds; a repeated Domain collapses into its first position and
 // is active if any occurrence is. The result is never nil.
 func denylistWithTLDs(denylist, tlds []nextdns.DomainEntry) []nextdns.DomainEntry {
