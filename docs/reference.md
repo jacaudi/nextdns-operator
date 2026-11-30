@@ -32,7 +32,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `denylistRefs` | ListReference[] | No | | References to NextDNSDenylist resources |
 | `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag. A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list. NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
 | `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs). An empty list with no `allowlistRefs` clears the remote allowlist; an absent field leaves it unchanged |
-| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
+| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList`. NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
 | `security` | SecuritySpec | No | | Threat protection settings (see below) |
 | `privacy` | PrivacySpec | No | | Tracker and ad blocking settings (see below) |
 | `parentalControl` | ParentalControlSpec | No | | Content filtering settings (see below) |
@@ -112,7 +112,7 @@ Each `ServiceEntry` has:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `timezone` | string | Yes | IANA time zone name, such as `Europe/Paris`. The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string) |
+| `timezone` | string | Yes | exact IANA name, case-sensitive (`Europe/Paris`, not `europe/paris`). The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string) |
 | `times.<day>.start` | string | Yes | Start time, `HH:MM:SS`. `<day>` is `monday` to `sunday`; omitted days have no interval |
 | `times.<day>.end` | string | Yes | End time, `HH:MM:SS`, or `24:00:00` for midnight at the end of the day. An end earlier than `start` runs past midnight |
 
@@ -200,7 +200,7 @@ Each `DomainEntry` has:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `domain` | string | Yes | | Domain name, max 253 chars. Punycode (`xn--`) labels, the last one included, are accepted; write Unicode names in Punycode. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase) |
+| `domain` | string | Yes | | Domain name, max 253 chars. Punycode (`xn--`) labels, the last one included, are accepted; write Unicode names in Punycode. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase). NextDNS entries cover the domain and all its subdomains, so `*.example.com` and `example.com` are the same entry (both block or allow example.com too). When both appear, one entry is sent, active if either is. |
 | `active` | *bool | No | `true` | Whether this entry is enabled |
 | `reason` | string | No | | Why this domain is allowlisted |
 
