@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -408,7 +409,7 @@ func TestSyncWithNextDNS_ListsAreIndependent(t *testing.T) {
 		name string
 		spec nextdnsv1alpha1.NextDNSProfileSpec
 		objs []client.Object
-		// wantCalls maps a method to the expected list argument; a nil value means "no check on the argument".
+		// wantCalls maps a method to the expected list argument.
 		wantCalls  map[string]any
 		wantAbsent []string
 	}{
@@ -459,4 +460,131 @@ func TestSyncWithNextDNS_ListsAreIndependent(t *testing.T) {
 			}
 		})
 	}
+}
+
+func tldListObj(name string, tlds ...string) *nextdnsv1alpha1.NextDNSTLDList {
+	l := &nextdnsv1alpha1.NextDNSTLDList{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}}
+	for _, tld := range tlds {
+		l.Spec.TLDs = append(l.Spec.TLDs, nextdnsv1alpha1.TLDEntry{TLD: tld})
+	}
+	return l
+}
+
+// setTLDs replaces the entries of the TLD list name.
+func (g *refsTestRig) setTLDs(name string, tlds ...string) {
+	g.t.Helper()
+	l := &nextdnsv1alpha1.NextDNSTLDList{}
+	require.NoError(g.t, g.k8s.Get(g.t.Context(), types.NamespacedName{Name: name, Namespace: "default"}, l))
+	l.Spec.TLDs = tldListObj(name, tlds...).Spec.TLDs
+	require.NoError(g.t, g.k8s.Update(g.t.Context(), l))
+}
+
+func newTLDRig(t *testing.T, spec nextdnsv1alpha1.NextDNSProfileSpec) *refsTestRig {
+	t.Helper()
+	spec.TLDListRefs = []nextdnsv1alpha1.ListReference{{Name: "t1"}}
+	rig := newRefsTestRig(t, spec, tldListObj("t1", "tk"))
+	rig.mock.Denylists[fakeProfileID] = []*sdknextdns.DenylistEntry{{ID: "dash.example", Active: new(true)}}
+	return rig
+}
+
+// TestSyncWithNextDNS_TLDSwapWithEqualCountsIsRecorded: swapping one TLD for
+// another changes no count or condition, yet status.appliedTLDs must follow.
+func TestSyncWithNextDNS_TLDSwapWithEqualCountsIsRecorded(t *testing.T) {
+	rig := newTLDRig(t, nextdnsv1alpha1.NextDNSProfileSpec{})
+	rig.reconcile(nil)
+	assert.Equal(t, []string{"tk"}, rig.appliedTLDs())
+
+	rig.setTLDs("t1", "ml")
+	rig.reconcile(nil)
+	assert.Equal(t, []string{"ml"}, rig.appliedTLDs())
+	assert.Equal(t, []string{"dash.example", "ml"}, rig.denylistIDs())
+
+	rig.reconcile(func(s *nextdnsv1alpha1.NextDNSProfileSpec) { s.TLDListRefs = nil })
+	assert.Equal(t, []string{"dash.example"}, rig.denylistIDs())
+	assert.Nil(t, rig.appliedTLDs())
+}
+
+// TestSyncWithNextDNS_AppliedTLDsOnlyAfterSuccessfulPut: a failed read or PUT
+// leaves the record of what is on the remote unchanged.
+func TestSyncWithNextDNS_AppliedTLDsOnlyAfterSuccessfulPut(t *testing.T) {
+	tests := []struct {
+		name string
+		fail func(*nextdns.MockClient)
+		// wantPuts is the number of SyncDenylist calls in the failing reconcile.
+		wantPuts int
+	}{
+		{"failing PUT", func(m *nextdns.MockClient) { m.SyncDenylistError = assert.AnError }, 1},
+		{"failing GET", func(m *nextdns.MockClient) { m.GetDenylistError = assert.AnError }, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newTLDRig(t, nextdnsv1alpha1.NextDNSProfileSpec{})
+			rig.reconcile(nil)
+			require.Equal(t, []string{"tk"}, rig.appliedTLDs())
+
+			rig.setTLDs("t1", "ml")
+			rig.mock.Calls = nil
+			tc.fail(rig.mock)
+			rig.reconcile(nil)
+
+			assert.Len(t, callsTo(rig.mock, "SyncDenylist"), tc.wantPuts)
+			assert.Equal(t, []string{"tk"}, rig.appliedTLDs())
+		})
+	}
+}
+
+// TestSyncWithNextDNS_AppliedTLDsPersistWhenLaterStepFails: the denylist PUT
+// succeeded, so the failure-path status write must record the new TLD set.
+func TestSyncWithNextDNS_AppliedTLDsPersistWhenLaterStepFails(t *testing.T) {
+	rig := newTLDRig(t, nextdnsv1alpha1.NextDNSProfileSpec{Allowlist: []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example"}}})
+	rig.reconcile(nil)
+	require.Equal(t, []string{"tk"}, rig.appliedTLDs())
+
+	rig.setTLDs("t1", "ml")
+	rig.mock.SyncAllowlistError = assert.AnError
+	rig.reconcile(nil)
+
+	assert.Equal(t, []string{"ml"}, rig.appliedTLDs())
+	assert.Equal(t, []string{"dash.example", "ml"}, rig.denylistIDs())
+}
+
+// remoteDenylistDouble serves a canned GetDenylist answer.
+type remoteDenylistDouble struct {
+	*nextdns.MockClient
+	remote []*sdknextdns.DenylistEntry
+}
+
+func (d *remoteDenylistDouble) GetDenylist(ctx context.Context, profileID string) ([]*sdknextdns.DenylistEntry, error) {
+	d.Calls = append(d.Calls, nextdns.MockCall{Method: "GetDenylist", Args: []any{profileID}})
+	return d.remote, nil
+}
+
+func newDoubleRig(t *testing.T, remote []*sdknextdns.DenylistEntry) (*refsTestRig, *remoteDenylistDouble) {
+	t.Helper()
+	rig := newTLDRig(t, nextdnsv1alpha1.NextDNSProfileSpec{})
+	d := &remoteDenylistDouble{MockClient: rig.mock, remote: remote}
+	rig.r.ClientFactory = func(string) (nextdns.ClientInterface, error) { return d, nil }
+	return rig, d
+}
+
+func TestSyncWithNextDNS_EmptyDenylistReadDoesNotPut(t *testing.T) {
+	rig, d := newDoubleRig(t, nil)
+	rig.reconcile(nil)
+
+	assert.Empty(t, callsTo(d.MockClient, "SyncDenylist"))
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, rig.k8s.Get(t.Context(), rig.key, p))
+	synced := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, "SyncFailed", synced.Reason)
+	assert.Nil(t, p.Status.AppliedTLDs)
+}
+
+func TestSyncWithNextDNS_RemoteDenylistOddEntries(t *testing.T) {
+	rig, d := newDoubleRig(t, []*sdknextdns.DenylistEntry{nil, {ID: "keep.example", Active: nil}})
+	rig.reconcile(nil)
+
+	puts := callsTo(d.MockClient, "SyncDenylist")
+	require.Len(t, puts, 1)
+	assert.Equal(t, []nextdns.DomainEntry{{Domain: "keep.example", Active: true}, {Domain: "tk", Active: true}}, puts[0].Args[1])
 }
