@@ -237,9 +237,9 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Update status fields
 	profile.Status.ObservedGeneration = profile.Generation
 	profile.Status.AggregatedCounts = &nextdnsv1alpha1.AggregatedCounts{
-		AllowlistDomains: len(resolvedLists.Allowlist),
-		DenylistDomains:  len(resolvedLists.Denylist),
-		BlockedTLDs:      countActiveEntries(resolvedLists.TLDs),
+		AllowlistDomains: len(dedupeEntries(resolvedLists.Allowlist)),
+		DenylistDomains:  len(dedupeEntries(resolvedLists.Denylist)),
+		BlockedTLDs:      countActiveEntries(dedupeEntries(resolvedLists.TLDs)),
 	}
 	profile.Status.ReferencedResources = resolvedLists.ResourceStatus
 
@@ -288,8 +288,8 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 		logger.Info("Successfully reconciled NextDNSProfile",
 			"profileID", profile.Status.ProfileID,
-			"allowlistCount", len(resolvedLists.Allowlist),
-			"denylistCount", len(resolvedLists.Denylist),
+			"allowlistCount", len(dedupeEntries(resolvedLists.Allowlist)),
+			"denylistCount", len(dedupeEntries(resolvedLists.Denylist)),
 			"tldCount", countActiveEntries(resolvedLists.TLDs))
 	} else {
 		logger.Info("Managed profile status unchanged, skipping status update",
@@ -508,6 +508,7 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 		count := 0
 		for _, entry := range tldList.Spec.TLDs {
 			active := entry.Active == nil || *entry.Active
+			// TLDPattern already forbids uppercase and wildcards; normalising here keeps every list ID on one rule.
 			resolved.TLDs = append(resolved.TLDs, nextdns.DomainEntry{Domain: normalizeDomainID(entry.TLD), Active: active})
 			if active {
 				count++
