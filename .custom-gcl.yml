@@ -1,0 +1,7 @@
+version: v2.14.0
+name: custom-gcl
+destination: ./bin
+plugins:
+  - module: github.com/jacaudi/go-tricorder
+    import: github.com/jacaudi/go-tricorder/plugin
+    version: v0.7.0

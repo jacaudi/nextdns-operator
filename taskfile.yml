@@ -102,6 +102,50 @@ tasks:
         fi
         echo "generated artifacts are up to date"
 
+  ## Local-only lint (go-standards §8.5). Not part of `task ci` or any workflow yet.
+
+  gcl:build:
+    desc: Build bin/custom-gcl, golangci-lint with the go-tricorder plugin (.custom-gcl.yml)
+    sources:
+      - .custom-gcl.yml
+    generates:
+      - bin/custom-gcl
+    status:
+      - test "$(go version bin/custom-gcl | cut -d' ' -f2-)" = "$(go env GOVERSION)"
+    cmds:
+      - GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/jacaudi/go-tricorder" golangci-lint custom
+
+  lint:tricorder:
+    desc: Lint with go-tricorder (custom-gcl and tricorder-module); skips when go-tricorder is unreachable unless TRICORDER_REQUIRED=1
+    vars:
+      TRICORDER_VERSION:
+        sh: "sed -n 's/^    version: //p' .custom-gcl.yml"
+    cmds:
+      - |
+        set -eu
+        # Task's shell rejects ${GOPRIVATE:+...} under set -u while GOPRIVATE is unset.
+        GOPRIVATE="${GOPRIVATE:-}"
+        d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+        if ! (cd "$d" && GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/jacaudi/go-tricorder" GOFLAGS=-mod=mod go mod download github.com/jacaudi/go-tricorder@{{.TRICORDER_VERSION}}); then
+          if [ "${TRICORDER_REQUIRED:-}" = 1 ]; then
+            echo "go-tricorder {{.TRICORDER_VERSION}} unreachable" >&2
+            exit 1
+          fi
+          echo "skipping lint:tricorder: go-tricorder unreachable"
+          exit 0
+        fi
+        task gcl:build
+        rc=0
+        bin/custom-gcl run -c .golangci.tricorder.yml ./... || rc=$?
+        if command -v tricorder-module >/dev/null; then
+          tricorder-module --tags integration,e2e || rc=$?
+        elif [ "${TRICORDER_REQUIRED:-}" = 1 ]; then
+          { GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/jacaudi/go-tricorder" GOBIN="$PWD/bin" go install github.com/jacaudi/go-tricorder/cmd/tricorder-module@{{.TRICORDER_VERSION}} && bin/tricorder-module --tags integration,e2e; } || rc=$?
+        else
+          echo "tricorder-module not on PATH: skipped"
+        fi
+        exit "$rc"
+
   ## Code generation
 
   generate:

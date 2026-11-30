@@ -24,6 +24,8 @@ task run             # run the controller locally against your kubeconfig
 
 CI runs exactly `task ci`, so a green local run is the best predictor of a green PR.
 
+`task lint:tricorder` runs golangci-lint with the [go-tricorder](https://github.com/jacaudi/go-tricorder) plugin (go-standards §8.5): `task gcl:build` builds `bin/custom-gcl` from [`.custom-gcl.yml`](.custom-gcl.yml), which then runs with [`.golangci.tricorder.yml`](.golangci.tricorder.yml), go-tricorder's baseline config. It is local only: neither `task ci` nor CI runs it yet, and its findings do not block a PR. It needs the private `github.com/jacaudi/go-tricorder` module; without access it prints a skip and exits 0, and `TRICORDER_REQUIRED=1` makes it fail instead.
+
 ## Regenerating CRDs and RBAC (important)
 
 Changes to the API types (`api/**`) or controller RBAC markers (`internal/**`) require regenerating derived artifacts, and **`task ci` fails if the committed files are out of sync** (`task verify-generated`). Regenerate and commit the results:
