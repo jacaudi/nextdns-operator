@@ -81,6 +81,7 @@ spec:
                   required:
                   - domain
                   type: object
+                maxItems: 5000
                 type: array
               allowlistRefs:
                 description: |-
@@ -166,6 +167,7 @@ spec:
                   required:
                   - domain
                   type: object
+                maxItems: 5000
                 type: array
               denylistRefs:
                 description: |-
@@ -745,8 +747,15 @@ spec:
                   the operator replaces exactly these entries and keeps every other remote denylist entry.
                   A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list.
                 items:
+                  pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
                   type: string
+                maxItems: 5000
                 type: array
+              appliedTLDsDigest:
+                description: |-
+                  AppliedTLDsDigest authenticates appliedTLDs: an HMAC-SHA256 keyed with the profile's API key.
+                  The operator ignores appliedTLDs when it does not match, for example after a status edit or a key rotation.
+                type: string
               conditions:
                 description: Conditions represent the latest available observations
                 items:

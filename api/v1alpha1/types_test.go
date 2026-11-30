@@ -891,6 +891,12 @@ func TestPatternConstantsMatchCRDs(t *testing.T) {
 			path: []string{"properties", "spec", "properties", "tlds", "items", "properties", "tld", "pattern"},
 			want: TLDPattern,
 		},
+		{
+			name: "AppliedTLDsItemPattern",
+			file: "nextdns.io_nextdnsprofiles.yaml",
+			path: []string{"properties", "status", "properties", "appliedTLDs", "items", "pattern"},
+			want: TLDPattern,
+		},
 	}
 
 	for _, tt := range tests {
@@ -997,6 +1003,40 @@ func TestCRDDefaults_NewFieldsHaveNone(t *testing.T) {
 
 	assert.Equal(t, true, dig(props, "security", "properties", "csam", "default"))
 	assert.Equal(t, false, dig(props, "parentalControl", "properties", "services", "items", "properties", "recreation", "default"))
+}
+
+// TestCRDListMaxItems pins the 5000-entry cap on every field sent as one list.
+func TestCRDListMaxItems(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		path []string // under spec.versions[0].schema.openAPIV3Schema
+	}{
+		{"profile denylist", "nextdns.io_nextdnsprofiles.yaml", []string{"properties", "spec", "properties", "denylist"}},
+		{"profile allowlist", "nextdns.io_nextdnsprofiles.yaml", []string{"properties", "spec", "properties", "allowlist"}},
+		{"denylist domains", "nextdns.io_nextdnsdenylists.yaml", []string{"properties", "spec", "properties", "domains"}},
+		{"allowlist domains", "nextdns.io_nextdnsallowlists.yaml", []string{"properties", "spec", "properties", "domains"}},
+		{"tldlist tlds", "nextdns.io_nextdnstldlists.yaml", []string{"properties", "spec", "properties", "tlds"}},
+		{"profile appliedTLDs", "nextdns.io_nextdnsprofiles.yaml", []string{"properties", "status", "properties", "appliedTLDs"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", tt.file))
+			require.NoError(t, err)
+			var crd map[string]any
+			require.NoError(t, yaml.Unmarshal(raw, &crd))
+			versions, ok := dig(crd, "spec", "versions").([]any)
+			require.True(t, ok, "spec.versions")
+			require.NotEmpty(t, versions)
+			got := dig(versions[0].(map[string]any), append(append([]string{"schema", "openAPIV3Schema"}, tt.path...), "maxItems")...)
+			assert.EqualValues(t, MaxListEntries, got)
+		})
+	}
+
+	chart, err := os.ReadFile(filepath.Join("..", "..", "chart", "crds", "nextdns.io_nextdnsdenylists.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(chart), "maxItems: 5000")
 }
 
 // dig walks nested maps and returns nil when a key is missing.

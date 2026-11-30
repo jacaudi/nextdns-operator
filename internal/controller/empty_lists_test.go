@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -807,4 +808,160 @@ func TestReconcile_CountsAfterNormalisation(t *testing.T) {
 	require.NotNil(t, p.Status.AggregatedCounts)
 	assert.Equal(t, 1, p.Status.AggregatedCounts.DenylistDomains)
 	assert.Equal(t, 1, p.Status.AggregatedCounts.AllowlistDomains)
+}
+
+// setStatus edits the stored profile's status.
+func (g *refsTestRig) setStatus(edit func(*nextdnsv1alpha1.NextDNSProfileStatus)) {
+	g.t.Helper()
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(g.t, g.k8s.Get(g.t.Context(), g.key, p))
+	edit(&p.Status)
+	require.NoError(g.t, g.k8s.Status().Update(g.t.Context(), p))
+}
+
+func (g *refsTestRig) profile() *nextdnsv1alpha1.NextDNSProfile {
+	g.t.Helper()
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(g.t, g.k8s.Get(g.t.Context(), g.key, p))
+	return p
+}
+
+func remoteEntries(ids ...string) []*sdknextdns.DenylistEntry {
+	out := make([]*sdknextdns.DenylistEntry, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, &sdknextdns.DenylistEntry{ID: id, Active: new(true)})
+	}
+	return out
+}
+
+// TestSyncWithNextDNS_TamperedAppliedTLDsKeepRemote: a status that names a
+// dashboard entry as an applied TLD, without a matching digest, must not make
+// the operator delete that entry.
+func TestSyncWithNextDNS_TamperedAppliedTLDsKeepRemote(t *testing.T) {
+	tests := []struct {
+		name   string
+		digest string
+	}{
+		{"no digest", ""},
+		{"digest for another list", appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk"})},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+				TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}},
+			}, tldListObj("t1", "tk"))
+			rig.mock.Denylists[fakeProfileID] = remoteEntries("ads.example.com", "tk")
+			rig.setStatus(func(s *nextdnsv1alpha1.NextDNSProfileStatus) {
+				s.AppliedTLDs = []string{"ads.example.com"}
+				s.AppliedTLDsDigest = tc.digest
+			})
+
+			rig.reconcile(nil)
+
+			assert.Contains(t, rig.denylistIDs(), "ads.example.com")
+			assert.Contains(t, rig.denylistIDs(), "tk")
+			p := rig.profile()
+			assert.Equal(t, []string{"tk"}, p.Status.AppliedTLDs)
+			assert.Equal(t, appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk"}), p.Status.AppliedTLDsDigest)
+		})
+	}
+}
+
+func TestSyncWithNextDNS_RemovingAllTLDRefsStillRemovesApplied(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{})
+	rig.mock.Denylists[fakeProfileID] = remoteEntries("dash.example", "tk")
+	rig.setStatus(func(s *nextdnsv1alpha1.NextDNSProfileStatus) {
+		s.AppliedTLDs = []string{"tk"}
+		s.AppliedTLDsDigest = appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk"})
+	})
+
+	rig.reconcile(nil)
+
+	assert.Equal(t, []string{"dash.example"}, rig.denylistIDs())
+	p := rig.profile()
+	assert.Nil(t, p.Status.AppliedTLDs)
+	assert.Empty(t, p.Status.AppliedTLDsDigest)
+}
+
+func TestSyncWithNextDNS_ListCapExceeded(t *testing.T) {
+	domains := func(n int) []nextdnsv1alpha1.DomainEntry {
+		out := make([]nextdnsv1alpha1.DomainEntry, n)
+		for i := range out {
+			out[i] = nextdnsv1alpha1.DomainEntry{Domain: fmt.Sprintf("d%04d.example", i+1)}
+		}
+		return out
+	}
+	tests := []struct {
+		name    string
+		spec    nextdnsv1alpha1.NextDNSProfileSpec
+		objs    []client.Object
+		remote  []*sdknextdns.DenylistEntry
+		wantErr bool
+		// wantNoCalls: the mock recorded nothing at all.
+		wantNoCalls bool
+		wantMethods map[string]int // exact call counts, checked when set
+	}{
+		{name: "inline denylist 5001", spec: nextdnsv1alpha1.NextDNSProfileSpec{Denylist: domains(5001)}, wantErr: true, wantNoCalls: true},
+		{name: "inline allowlist 5001", spec: nextdnsv1alpha1.NextDNSProfileSpec{Allowlist: domains(5001)}, wantErr: true, wantNoCalls: true},
+		{
+			name: "keep-remote body 5001",
+			spec: nextdnsv1alpha1.NextDNSProfileSpec{TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}}},
+			objs: []client.Object{tldListObj("t1", "tk", "ml")},
+			remote: func() []*sdknextdns.DenylistEntry {
+				ids := make([]string, 4999)
+				for i := range ids {
+					ids[i] = fmt.Sprintf("dash%04d.example", i)
+				}
+				return remoteEntries(ids...)
+			}(),
+			wantErr:     true,
+			wantMethods: map[string]int{"GetDenylist": 1, "SyncDenylist": 0},
+		},
+		{name: "inline denylist exactly 5000", spec: nextdnsv1alpha1.NextDNSProfileSpec{Denylist: domains(5000)}, wantMethods: map[string]int{"SyncDenylist": 1}},
+		{name: "inline allowlist exactly 5000", spec: nextdnsv1alpha1.NextDNSProfileSpec{Allowlist: domains(5000)}, wantMethods: map[string]int{"SyncAllowlist": 1}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newRefsTestRig(t, tc.spec, tc.objs...)
+			if tc.remote != nil {
+				rig.mock.Denylists[fakeProfileID] = tc.remote
+			}
+			rig.reconcile(nil)
+
+			synced := apimeta.FindStatusCondition(rig.profile().Status.Conditions, ConditionTypeSynced)
+			require.NotNil(t, synced)
+			if tc.wantErr {
+				assert.Equal(t, metav1.ConditionFalse, synced.Status)
+				assert.Equal(t, "SyncFailed", synced.Reason)
+				assert.Contains(t, synced.Message, "5000")
+			} else {
+				assert.Equal(t, metav1.ConditionTrue, synced.Status, synced.Message)
+			}
+			if tc.wantNoCalls {
+				assert.Empty(t, rig.mock.Calls)
+			}
+			for method, n := range tc.wantMethods {
+				assert.Len(t, callsTo(rig.mock, method), n, method)
+			}
+		})
+	}
+}
+
+func TestSyncWithNextDNS_KeepRemoteNoOpSkipsPut(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}},
+	}, tldListObj("t1", "tk", "xyz"))
+	rig.mock.Denylists[fakeProfileID] = remoteEntries("xyz", "tk", "dash.example")
+	rig.setStatus(func(s *nextdnsv1alpha1.NextDNSProfileStatus) {
+		s.AppliedTLDs = []string{"tk", "xyz"}
+		s.AppliedTLDsDigest = appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk", "xyz"})
+	})
+
+	rig.reconcile(nil)
+
+	assert.Empty(t, callsTo(rig.mock, "SyncDenylist"))
+	assert.Len(t, callsTo(rig.mock, "GetDenylist"), 1)
+	p := rig.profile()
+	assert.Equal(t, []string{"tk", "xyz"}, p.Status.AppliedTLDs)
+	assert.Equal(t, appliedTLDsDigest(fakeAPIKey, fakeProfileID, []string{"tk", "xyz"}), p.Status.AppliedTLDsDigest)
 }

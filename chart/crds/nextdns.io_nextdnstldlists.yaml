@@ -70,6 +70,7 @@ spec:
                   required:
                   - tld
                   type: object
+                maxItems: 5000
                 minItems: 1
                 type: array
             required:

@@ -2,11 +2,13 @@ package controller
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
 	"github.com/jacaudi/nextdns-operator/internal/nextdns"
 )
 
@@ -177,4 +179,69 @@ func TestValidateRecreationTimezone(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAppliedTLDsDigest(t *testing.T) {
+	base := appliedTLDsDigest("key", "abc123", []string{"tk", "xyz"})
+	assert.True(t, strings.HasPrefix(base, "v1:"), base)
+	assert.Equal(t, base, appliedTLDsDigest("key", "abc123", []string{"tk", "xyz"}), "stable")
+	assert.NotEqual(t, base, appliedTLDsDigest("other", "abc123", []string{"tk", "xyz"}), "key")
+	assert.NotEqual(t, base, appliedTLDsDigest("key", "def456", []string{"tk", "xyz"}), "profile ID")
+	assert.NotEqual(t, base, appliedTLDsDigest("key", "abc123", []string{"tk", "ml"}), "an ID")
+	assert.NotEqual(t, base, appliedTLDsDigest("key", "abc123", []string{"xyz", "tk"}), "order")
+	assert.NotEqual(t, appliedTLDsDigest("key", "abc123", []string{"ab", "c"}), appliedTLDsDigest("key", "abc123", []string{"a", "bc"}), "boundaries")
+	assert.Empty(t, appliedTLDsDigest("key", "abc123", nil))
+}
+
+func TestTrustedAppliedTLDs(t *testing.T) {
+	status := func(ids []string, digest string) *nextdnsv1alpha1.NextDNSProfileStatus {
+		return &nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: ids, AppliedTLDsDigest: digest}
+	}
+	tests := []struct {
+		name   string
+		status *nextdnsv1alpha1.NextDNSProfileStatus
+		want   []string
+	}{
+		{"valid digest", status([]string{"tk", "xyz"}, appliedTLDsDigest("key", "abc123", []string{"tk", "xyz"})), []string{"tk", "xyz"}},
+		{"tampered list", status([]string{"ads.example.com"}, appliedTLDsDigest("key", "abc123", []string{"tk"})), nil},
+		{"missing digest", status([]string{"tk"}, ""), nil},
+		{"digest for another key", status([]string{"tk"}, appliedTLDsDigest("rotated", "abc123", []string{"tk"})), nil},
+		{"digest for another profile", status([]string{"tk"}, appliedTLDsDigest("key", "def456", []string{"tk"})), nil},
+		{"pattern filter", status([]string{"tk", "Bad_ID"}, appliedTLDsDigest("key", "abc123", []string{"tk", "Bad_ID"})), []string{"tk"}},
+		{"no record", status(nil, ""), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, trustedAppliedTLDs(tt.status, "key", "abc123"))
+		})
+	}
+}
+
+func TestSameEntrySet(t *testing.T) {
+	tk := nextdns.DomainEntry{Domain: "tk", Active: true}
+	xyz := nextdns.DomainEntry{Domain: "xyz", Active: true}
+	tests := []struct {
+		name string
+		a, b []nextdns.DomainEntry
+		want bool
+	}{
+		{"order differs", []nextdns.DomainEntry{tk, xyz}, []nextdns.DomainEntry{xyz, tk}, true},
+		{"active differs", []nextdns.DomainEntry{tk}, []nextdns.DomainEntry{{Domain: "tk"}}, false},
+		{"size differs", []nextdns.DomainEntry{tk, xyz}, []nextdns.DomainEntry{tk}, false},
+		{"same size, different domain", []nextdns.DomainEntry{tk}, []nextdns.DomainEntry{xyz}, false},
+		{"duplicates collapse", []nextdns.DomainEntry{tk, tk}, []nextdns.DomainEntry{tk}, true},
+		{"both empty", nil, []nextdns.DomainEntry{}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, sameEntrySet(tt.a, tt.b))
+		})
+	}
+}
+
+func TestCheckListSize(t *testing.T) {
+	require.NoError(t, checkListSize("denylist", nextdnsv1alpha1.MaxListEntries))
+	err := checkListSize("denylist", nextdnsv1alpha1.MaxListEntries+1)
+	require.Error(t, err)
+	assert.Equal(t, "denylist has 5001 entries; NextDNS allows at most 5000 (listLimitExceeded)", err.Error())
 }

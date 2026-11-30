@@ -331,6 +331,11 @@ func referencedLists() []client.Object {
 	}
 }
 
+// appliedStatus is a status whose appliedTLDs record carries a valid digest.
+func appliedStatus(ids ...string) nextdnsv1alpha1.NextDNSProfileStatus {
+	return nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: ids, AppliedTLDsDigest: appliedTLDsDigest(fakeAPIKey, fakeProfileID, ids)}
+}
+
 // tldOnlySpec has a TLD list as its only denylist source.
 func tldOnlySpec() nextdnsv1alpha1.NextDNSProfileSpec {
 	return nextdnsv1alpha1.NextDNSProfileSpec{
@@ -378,7 +383,7 @@ func TestReconcileRequestBodies(t *testing.T) {
 		// the entries the operator applied before (zip) are replaced.
 		{
 			name: "tld-only", spec: tldOnlySpec(), statusID: fakeProfileID,
-			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"zip"}},
+			status:         appliedStatus("zip"),
 			remoteDenylist: remoteWithZip, wantApplied: []string{"tk", "xyz"},
 		},
 		// First sync of a TLD-only profile against an empty remote denylist: the
@@ -387,6 +392,14 @@ func TestReconcileRequestBodies(t *testing.T) {
 		{
 			name: "tld-only-empty-remote", spec: tldOnlySpec(), statusID: fakeProfileID,
 			remoteDenylist: `[]`, wantApplied: []string{"tk", "xyz"},
+		},
+		// The remote already holds exactly what the sync would write (any order):
+		// no PUT, and the applied record stays.
+		{
+			name: "tld-only-unchanged", spec: tldOnlySpec(), statusID: fakeProfileID,
+			status:         appliedStatus("tk", "xyz"),
+			remoteDenylist: `[{"id":"xyz","active":true},{"id":"tk","active":true},{"id":"bad.example","active":true}]`,
+			wantApplied:    []string{"tk", "xyz"},
 		},
 		// Inline domains manage the domain piece: no read, the remote domains are replaced.
 		{
@@ -417,7 +430,7 @@ func TestReconcileRequestBodies(t *testing.T) {
 				Name:           "Baseline Profile",
 				CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-credentials"},
 			},
-			status:         nextdnsv1alpha1.NextDNSProfileStatus{AppliedTLDs: []string{"tk", "xyz"}},
+			status:         appliedStatus("tk", "xyz"),
 			remoteDenylist: `[{"id":"bad.example","active":true},{"id":"tk","active":true},{"id":"xyz","active":true}]`,
 		},
 	}
@@ -478,6 +491,9 @@ func TestReconcileRequestBodies(t *testing.T) {
 				}
 				if !slices.Equal(got.Status.AppliedTLDs, tc.wantApplied) {
 					t.Fatalf("status.appliedTLDs = %v, want %v", got.Status.AppliedTLDs, tc.wantApplied)
+				}
+				if want := appliedTLDsDigest(fakeAPIKey, fakeProfileID, tc.wantApplied); got.Status.AppliedTLDsDigest != want {
+					t.Fatalf("status.appliedTLDsDigest = %q, want %q", got.Status.AppliedTLDsDigest, want)
 				}
 			}
 

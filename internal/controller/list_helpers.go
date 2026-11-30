@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"slices"
 	"strings"
@@ -147,6 +150,60 @@ func tldIDs(tlds []nextdns.DomainEntry) []string {
 		}
 	}
 	return ids
+}
+
+// appliedTLDsDigest authenticates a record of applied TLD IDs: an HMAC-SHA256
+// over the profile ID and the IDs, keyed with the profile's API key, so only a
+// holder of the key can forge a record the operator will honour. It is empty
+// for no IDs. Never log it or the key.
+func appliedTLDsDigest(apiKey, profileID string, ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(apiKey))
+	mac.Write([]byte(profileID + "\x00" + strings.Join(ids, "\x00")))
+	return "v1:" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// trustedAppliedTLDs returns the applied TLD IDs in status when their digest
+// is valid, keeping only entries that look like a TLD-list ID. It returns nil
+// otherwise: a status edited by anyone without the API key, or written under a
+// rotated key, is not a record of what the operator wrote.
+func trustedAppliedTLDs(status *nextdnsv1alpha1.NextDNSProfileStatus, apiKey, profileID string) []string {
+	want := appliedTLDsDigest(apiKey, profileID, status.AppliedTLDs)
+	if !hmac.Equal([]byte(want), []byte(status.AppliedTLDsDigest)) {
+		return nil
+	}
+	var ids []string
+	for _, id := range status.AppliedTLDs {
+		if tldRe.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// checkListSize refuses a list NextDNS would reject with listLimitExceeded.
+func checkListSize(name string, n int) error {
+	if n > nextdnsv1alpha1.MaxListEntries {
+		return fmt.Errorf("%s has %d entries; NextDNS allows at most %d (listLimitExceeded)", name, n, nextdnsv1alpha1.MaxListEntries)
+	}
+	return nil
+}
+
+// sameEntrySet reports whether a and b hold the same (Domain, Active) pairs,
+// whatever their order, repeats collapsed.
+func sameEntrySet(a, b []nextdns.DomainEntry) bool {
+	a, b = dedupeEntries(a), dedupeEntries(b)
+	if len(a) != len(b) {
+		return false
+	}
+	for _, e := range a {
+		if !slices.Contains(b, e) {
+			return false
+		}
+	}
+	return true
 }
 
 // setDeletionBlockedCondition sets the DeletionBlocked condition on a list resource.

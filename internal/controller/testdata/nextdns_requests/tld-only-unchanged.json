@@ -1,0 +1,17 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/profiles/abc123",
+    "body": {
+      "name": "Baseline Profile"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/denylist"
+  },
+  {
+    "method": "GET",
+    "path": "/profiles/abc123/setup"
+  }
+]

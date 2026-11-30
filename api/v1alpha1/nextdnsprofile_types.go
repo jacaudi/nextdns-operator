@@ -85,12 +85,14 @@ type NextDNSProfileSpec struct {
 	// together they form the domain piece of the remote denylist.
 	// Omitting this field and its refs leaves the remote domain entries unchanged.
 	// Setting an empty list with no refs explicitly clears them; TLD-list entries are not affected.
+	// +kubebuilder:validation:MaxItems=5000
 	// +optional
 	Denylist []DomainEntry `json:"denylist,omitempty"`
 
 	// Allowlist specifies inline domains to allow (merged with AllowlistRefs)
 	// Omitting this field (and its refs) leaves the remote list unchanged.
 	// Setting an empty list with no refs explicitly clears the remote list.
+	// +kubebuilder:validation:MaxItems=5000
 	// +optional
 	Allowlist []DomainEntry `json:"allowlist,omitempty"`
 
@@ -577,8 +579,15 @@ type NextDNSProfileStatus struct {
 	// When the profile does not manage its domain entries (no denylist field and no denylistRefs),
 	// the operator replaces exactly these entries and keeps every other remote denylist entry.
 	// A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list.
+	// +kubebuilder:validation:MaxItems=5000
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`
 	// +optional
 	AppliedTLDs []string `json:"appliedTLDs,omitempty"`
+
+	// AppliedTLDsDigest authenticates appliedTLDs: an HMAC-SHA256 keyed with the profile's API key.
+	// The operator ignores appliedTLDs when it does not match, for example after a status edit or a key rotation.
+	// +optional
+	AppliedTLDsDigest string `json:"appliedTLDsDigest,omitempty"`
 
 	// ReferencedResources tracks the status of referenced resources
 	// +optional

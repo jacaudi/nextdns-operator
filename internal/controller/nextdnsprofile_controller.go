@@ -215,6 +215,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// syncWithNextDNS rewrites status.appliedTLDs, so the change check below
 	// needs the value from before it ran (statusBefore is taken after).
 	appliedBefore := slices.Clone(profile.Status.AppliedTLDs)
+	digestBefore := profile.Status.AppliedTLDsDigest
 
 	// Sync with NextDNS API
 	if err := r.syncWithNextDNS(ctx, profile, apiKey, resolvedLists); err != nil {
@@ -270,6 +271,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Check if status actually changed (compare without LastSyncTime)
 	statusChanged := !apiequality.Semantic.DeepEqual(statusBefore.AggregatedCounts, profile.Status.AggregatedCounts) ||
 		!slices.Equal(appliedBefore, profile.Status.AppliedTLDs) ||
+		digestBefore != profile.Status.AppliedTLDsDigest ||
 		!apiequality.Semantic.DeepEqual(statusBefore.ReferencedResources, profile.Status.ReferencedResources) ||
 		!apiequality.Semantic.DeepEqual(statusBefore.Conditions, profile.Status.Conditions) ||
 		!apiequality.Semantic.DeepEqual(statusBefore.Setup, profile.Status.Setup) ||
@@ -537,6 +539,18 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 		}
 	}
 
+	// NextDNS refuses a list above the cap, so refuse a spec that is too big
+	// before any call: nothing changes remotely.
+	domainReplace := len(lists.Denylist) > 0 || (profile.Spec.Denylist != nil && len(profile.Spec.DenylistRefs) == 0)
+	if domainReplace {
+		if err := checkListSize("denylist", len(denylistWithTLDs(lists.Denylist, lists.TLDs))); err != nil {
+			return err
+		}
+	}
+	if err := checkListSize("allowlist", len(dedupeEntries(lists.Allowlist))); err != nil {
+		return err
+	}
+
 	// Create NextDNS client using factory
 	factory := r.ClientFactory
 	if factory == nil {
@@ -756,10 +770,20 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 	// Sync denylist: a domain piece (denylist + denylistRefs) and a TLD piece
 	// (tldListRefs), each managed on its own. An unmanaged domain piece is read
 	// back so the PUT keeps it.
-	domainReplace := len(lists.Denylist) > 0 || (profile.Spec.Denylist != nil && len(profile.Spec.DenylistRefs) == 0)
-	tldManaged := len(profile.Spec.TLDListRefs) > 0 || len(profile.Status.AppliedTLDs) > 0
+	// status.appliedTLDs is honoured only with a valid digest: anyone who can
+	// edit the status could otherwise name a dashboard entry as the operator's.
+	applied := trustedAppliedTLDs(&profile.Status, apiKey, profileID)
+	if applied == nil && len(profile.Status.AppliedTLDs) > 0 {
+		logger.Info("ignoring status.appliedTLDs: digest mismatch")
+	}
+	tldManaged := len(profile.Spec.TLDListRefs) > 0 || len(applied) > 0
 	if domainReplace || tldManaged {
+		var tldPiece []nextdns.DomainEntry
+		if tldManaged {
+			tldPiece = lists.TLDs
+		}
 		domainPiece := lists.Denylist
+		var remoteBody []nextdns.DomainEntry // what the keep-remote read found; nil when replacing
 		if !domainReplace {
 			remote, err := ndClient.GetDenylist(ctx, profileID)
 			if err != nil {
@@ -778,24 +802,32 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 				// An entry without the active key is on at NextDNS: fail toward blocking.
 				entries = append(entries, nextdns.DomainEntry{Domain: e.ID, Active: boolValue(e.Active, true)})
 			}
-			domainPiece = remoteDomainPiece(entries, profile.Status.AppliedTLDs, lists.TLDs)
+			remoteBody = entries
+			domainPiece = remoteDomainPiece(entries, applied, lists.TLDs)
 		}
-		var tldPiece []nextdns.DomainEntry
-		if tldManaged {
-			tldPiece = lists.TLDs
+		body := denylistWithTLDs(domainPiece, tldPiece)
+		if err := checkListSize("denylist", len(body)); err != nil {
+			return err
 		}
-		if err := ndClient.SyncDenylist(ctx, profileID, denylistWithTLDs(domainPiece, tldPiece)); err != nil {
-			return fmt.Errorf("failed to sync denylist: %w", err)
+		// A kept remote list that already equals the body needs no PUT.
+		if remoteBody == nil || !sameEntrySet(body, remoteBody) {
+			if err := ndClient.SyncDenylist(ctx, profileID, body); err != nil {
+				return fmt.Errorf("failed to sync denylist: %w", err)
+			}
 		}
 		if tldManaged {
 			profile.Status.AppliedTLDs = tldIDs(lists.TLDs)
 		} else {
 			profile.Status.AppliedTLDs = nil
 		}
+		profile.Status.AppliedTLDsDigest = appliedTLDsDigest(apiKey, profileID, profile.Status.AppliedTLDs)
 	}
 
 	// Sync allowlist
 	if allowlist := mergedListToSync(dedupeEntries(lists.Allowlist), profile.Spec.Allowlist != nil, len(profile.Spec.AllowlistRefs)); allowlist != nil {
+		if err := checkListSize("allowlist", len(allowlist)); err != nil {
+			return err
+		}
 		if err := ndClient.SyncAllowlist(ctx, profileID, allowlist); err != nil {
 			return fmt.Errorf("failed to sync allowlist: %w", err)
 		}

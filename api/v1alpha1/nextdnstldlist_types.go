@@ -36,6 +36,7 @@ type NextDNSTLDListSpec struct {
 
 	// TLDs is the list of top-level domains to block
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=5000
 	TLDs []TLDEntry `json:"tlds"`
 }
 

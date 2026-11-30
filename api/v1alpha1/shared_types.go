@@ -1,5 +1,9 @@
 package v1alpha1
 
+// MaxListEntries is the largest list NextDNS accepts: it refuses a denylist or
+// allowlist above 5000 entries (HTTP 400 listLimitExceeded).
+const MaxListEntries = 5000
+
 // ResourceReference identifies a Kubernetes resource
 type ResourceReference struct {
 	// Name of the resource
