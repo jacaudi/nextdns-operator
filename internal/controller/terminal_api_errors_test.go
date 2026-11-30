@@ -41,6 +41,8 @@ var (
 	answerForbidden = apiAnswer{http.StatusForbidden, "text/plain", "Forbidden"}
 	// An unknown profile ID is a 404 with a JSON error body.
 	answerNotFound = apiAnswer{http.StatusNotFound, "application/json", `{"errors":[{"code":"notFound"}]}`}
+	// The SDK maps only 403 to ErrUnauthorized; a 401 stays a retried error.
+	answerUnauthorized401 = apiAnswer{http.StatusUnauthorized, "text/plain", "Unauthorized"}
 	// A transient outage.
 	answerUnavailable = apiAnswer{http.StatusServiceUnavailable, "text/plain", "Service Unavailable"}
 )
@@ -146,7 +148,7 @@ func TestReconcile_ManagedAPIErrors(t *testing.T) {
 	}{
 		{
 			name: "forbidden-existing", answer: answerForbidden, statusID: "abc123",
-			wantReason: "Unauthorized", wantMessage: "NextDNS rejected the API key", terminal: true,
+			wantReason: "Unauthorized", wantMessage: "NextDNS refused the API key", terminal: true,
 		},
 		{
 			name: "not-found-existing", answer: answerNotFound, statusID: "abc123",
@@ -155,6 +157,10 @@ func TestReconcile_ManagedAPIErrors(t *testing.T) {
 		{
 			name: "not-found-adopt", answer: answerNotFound, spec: nextdnsv1alpha1.NextDNSProfileSpec{ProfileID: "zzz999"},
 			wantReason: "ProfileNotFound", wantMessage: `NextDNS profile "zzz999" does not exist`, terminal: true,
+		},
+		{
+			name: "status-401-existing", answer: answerUnauthorized401, statusID: "abc123",
+			wantReason: "SyncFailed", wantMessage: "Failed to sync with NextDNS API",
 		},
 		{
 			name: "unavailable-existing", answer: answerUnavailable, statusID: "abc123",
@@ -179,6 +185,7 @@ func TestReconcile_ManagedAPIErrors(t *testing.T) {
 			assert.Equal(t, before+1, syncErrors(t, p, tc.wantReason), "sync error metric reason")
 			if tc.terminal {
 				assertSlowRequeue(t, res)
+				assert.NotContains(t, ready.Message, "/profiles/", "the raw API error belongs in the Synced message")
 			} else {
 				assert.Equal(t, 60*time.Second, res.RequeueAfter)
 			}
@@ -194,7 +201,7 @@ func TestReconcile_ObserveAPIErrors(t *testing.T) {
 		wantMessage string
 		terminal    bool
 	}{
-		{name: "forbidden", answer: answerForbidden, wantReason: "Unauthorized", wantMessage: "NextDNS rejected the API key", terminal: true},
+		{name: "forbidden", answer: answerForbidden, wantReason: "Unauthorized", wantMessage: "NextDNS refused the API key", terminal: true},
 		{name: "not-found", answer: answerNotFound, wantReason: "ProfileNotFound", wantMessage: `NextDNS profile "abc123" does not exist`, terminal: true},
 		{name: "unavailable", answer: answerUnavailable, wantReason: "ObserveFailed", wantMessage: "failed to get profile"},
 	}
@@ -220,6 +227,7 @@ func TestReconcile_ObserveAPIErrors(t *testing.T) {
 			assert.Equal(t, before+1, syncErrors(t, p, tc.wantReason), "sync error metric reason")
 			if tc.terminal {
 				assertSlowRequeue(t, res)
+				assert.Contains(t, ready.Message, "GET /profiles/abc123", "observe has no Synced condition, so Ready keeps the raw error")
 			} else {
 				assert.Equal(t, 60*time.Second, res.RequeueAfter)
 			}
@@ -227,9 +235,9 @@ func TestReconcile_ObserveAPIErrors(t *testing.T) {
 	}
 }
 
-// TestReconcile_UnauthorizedRecoversOnKeyChange shows the terminal state is
-// left as soon as the Secret holds a key NextDNS accepts (a Secret change
-// enqueues the profile through findProfilesForSecret).
+// TestReconcile_UnauthorizedRecoversOnKeyChange shows the next reconcile after
+// the Secret gets a key NextDNS accepts leaves the terminal state. (The Secret
+// watch that enqueues it is tested through findProfilesForSecret.)
 func TestReconcile_UnauthorizedRecoversOnKeyChange(t *testing.T) {
 	api, _ := newFakeNextDNS(t, `[]`, "")
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -324,4 +332,18 @@ func TestHandleDeletion_DeleteFailureStillRemovesFinalizer(t *testing.T) {
 			assert.NotEmpty(t, logs.errorLines())
 		})
 	}
+}
+
+// TestReconcile_TerminalErrorRequeuesWithoutSyncPeriod: with periodic sync
+// off (--sync-period=0) a terminal error still retries hourly, so a fix made
+// only in the NextDNS dashboard is picked up.
+func TestReconcile_TerminalErrorRequeuesWithoutSyncPeriod(t *testing.T) {
+	p := managedProfile("managed-no-sync-period", nextdnsv1alpha1.NextDNSProfileSpec{}, "abc123")
+	rig := newAPIErrorRig(t, p, "test-api-key", answering(answerForbidden))
+	rig.r.SyncPeriod = 0
+
+	res := rig.reconcile(t)
+
+	require.Equal(t, "Unauthorized", rig.condition(t, ConditionTypeReady).Reason)
+	assert.Equal(t, time.Hour, res.RequeueAfter)
 }

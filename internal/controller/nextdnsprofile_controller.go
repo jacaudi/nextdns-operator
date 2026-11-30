@@ -224,8 +224,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		reason, message, terminal := terminalAPIError(err, cmp.Or(profile.Status.ProfileID, profile.Spec.ProfileID))
 		requeue := 60 * time.Second
 		if terminal {
-			// Retrying cannot help; a Secret or spec change enqueues the profile.
-			requeue = CalculateSyncInterval(r.SyncPeriod)
+			requeue = terminalRequeue(r.SyncPeriod)
 		} else {
 			reason, message = "SyncFailed", "Failed to sync with NextDNS API"
 		}
@@ -895,8 +894,8 @@ func (r *NextDNSProfileReconciler) reconcileObserveMode(ctx context.Context, pro
 		reason, message, terminal := terminalAPIError(err, profile.Spec.ProfileID)
 		requeue := 60 * time.Second
 		if terminal {
-			// Retrying cannot help; a Secret or spec change enqueues the profile.
-			requeue = CalculateSyncInterval(r.SyncPeriod)
+			requeue = terminalRequeue(r.SyncPeriod)
+			message += ": " + err.Error() // observe mode has no Synced condition to hold it
 		} else {
 			reason, message = "ObserveFailed", err.Error()
 		}
