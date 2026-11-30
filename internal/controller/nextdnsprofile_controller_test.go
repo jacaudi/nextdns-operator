@@ -4260,6 +4260,12 @@ func TestSuggestedRecreation(t *testing.T) {
 		{"no days", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{}), nil},
 		{"no seconds", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("18:00", "20:00")}), nil},
 		{"hour 24", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("24:00:00", "20:00:00")}), nil},
+		{"unknown timezone", obs("Mars/Olympus", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("18:00:00", "20:00:00")}), nil},
+		{"end of day", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{Monday: iv("22:00:00", "24:00:00")}),
+			&nextdnsv1alpha1.RecreationSpec{
+				Timezone: "Europe/Paris",
+				Times:    nextdnsv1alpha1.RecreationTimes{Monday: &nextdnsv1alpha1.RecreationInterval{Start: "22:00:00", End: "24:00:00"}},
+			}},
 		{"valid", obs("Europe/Paris", &nextdnsv1alpha1.ObservedRecreationTimes{
 			Monday: iv("18:00:00", "20:00:00"), Saturday: iv("09:00:00", "21:30:00"),
 		}), &nextdnsv1alpha1.RecreationSpec{

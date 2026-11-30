@@ -955,11 +955,21 @@ func profileSpecProps(t *testing.T) map[string]any {
 	return props
 }
 
+func TestRecreationEndTimePattern(t *testing.T) {
+	re := regexp.MustCompile(RecreationEndTimePattern)
+	for _, s := range []string{"24:00:00", "23:59:59", "00:00:00"} {
+		assert.True(t, re.MatchString(s), s)
+	}
+	for _, s := range []string{"24:00:01", "24:30:00", "18:00", "25:00:00"} {
+		assert.False(t, re.MatchString(s), s)
+	}
+}
+
 func TestRecreationTimePatternMatchesCRD(t *testing.T) {
 	props := profileSpecProps(t)
-	got := dig(props, "parentalControl", "properties", "recreation", "properties", "times",
-		"properties", "monday", "properties", "start", "pattern")
-	assert.Equal(t, RecreationTimePattern, got)
+	monday := []string{"parentalControl", "properties", "recreation", "properties", "times", "properties", "monday", "properties"}
+	assert.Equal(t, RecreationTimePattern, dig(props, append(monday, "start", "pattern")...))
+	assert.Equal(t, RecreationEndTimePattern, dig(props, append(monday, "end", "pattern")...))
 }
 
 func TestCRDDefaults_NewFieldsHaveNone(t *testing.T) {

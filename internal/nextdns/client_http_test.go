@@ -230,3 +230,22 @@ func TestClientUpdateParentalControl_EmptyListsSent(t *testing.T) {
 	assert.Equal(t, "/profiles/p1/parentalControl/categories", got[1].Path)
 	assert.JSONEq(t, "[]", got[1].Body)
 }
+
+// TestClientSyncDenylist_HTTP200ErrorsIsAnError pins the SDK behaviour the
+// operator relies on: NextDNS answers a refused PUT (for example an ID like
+// "*.wild.example") with HTTP 200 and a top-level errors array, and the SDK
+// turns that into an error rather than a success.
+func TestClientSyncDenylist_HTTP200ErrorsIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"errors":[{"code":"invalid"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient("k", WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	err = c.SyncDenylist(t.Context(), "p1", []DomainEntry{{Domain: "*.wild.example", Active: true}})
+
+	require.Error(t, err)
+}

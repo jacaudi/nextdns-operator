@@ -111,6 +111,8 @@ func (f *fakeNextDNS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.Method == http.MethodPut && len(segments) == 3 && (segments[2] == "denylist" || segments[2] == "allowlist") && f.rejectListBody(w, raw):
+		// answered by rejectListBody
 	case r.Method == http.MethodPost && len(segments) == 1 && segments[0] == "profiles":
 		writeJSON(fmt.Sprintf(`{"id":%q}`, fakeProfileID))
 	case r.Method == http.MethodGet && len(segments) == 2 && segments[0] == "profiles":
@@ -134,6 +136,33 @@ func (f *fakeNextDNS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// NextDNS answers successful PATCH/PUT/DELETE with 204 No Content.
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// rejectListBody answers like the live API when a denylist or allowlist PUT
+// carries an ID it refuses (probe 3, R1), and reports whether it did. An ID
+// starting with "*" answers 200 with a top-level errors array and the PUT is
+// not applied; an ID with an uppercase ASCII letter answers 400 format "domain".
+func (f *fakeNextDNS) rejectListBody(w http.ResponseWriter, raw []byte) bool {
+	var entries []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return false
+	}
+	for _, e := range entries {
+		switch {
+		case strings.HasPrefix(e.ID, "*"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"errors":[{"code":"invalid"}]}`)
+			return true
+		case strings.ContainsFunc(e.ID, func(r rune) bool { return r >= 'A' && r <= 'Z' }):
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"errors":[{"code":"format","source":{"pointer":"/0/id"}}]}`)
+			return true
+		}
+	}
+	return false
 }
 
 // fullSpec sets every field the operator writes to NextDNS. Booleans differ

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"go/parser"
+	"go/token"
 	"log/slog"
 	"testing"
 
@@ -156,4 +158,17 @@ func TestDetectGatewayAPI(t *testing.T) {
 			assert.Equal(t, tt.wantMissing, gotMissing)
 		})
 	}
+}
+
+// TestMainEmbedsTZData pins the time/tzdata import: the image is FROM scratch
+// and has no zoneinfo, and recreation timezones are checked with time.LoadLocation.
+func TestMainEmbedsTZData(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, parser.ImportsOnly)
+	require.NoError(t, err)
+
+	var paths []string
+	for _, imp := range f.Imports {
+		paths = append(paths, imp.Path.Value)
+	}
+	assert.Contains(t, paths, `"time/tzdata"`)
 }

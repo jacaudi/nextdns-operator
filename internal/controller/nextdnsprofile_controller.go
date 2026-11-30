@@ -416,8 +416,18 @@ func countActiveEntries(entries []nextdns.DomainEntry) int {
 	return n
 }
 
+// domainEntries maps spec entries to API entries, normalising each ID; an
+// entry without active is active.
+func domainEntries(in []nextdnsv1alpha1.DomainEntry) []nextdns.DomainEntry {
+	out := make([]nextdns.DomainEntry, 0, len(in))
+	for _, e := range in {
+		out = append(out, nextdns.DomainEntry{Domain: normalizeDomainID(e.Domain), Active: boolValue(e.Active, true)})
+	}
+	return out
+}
+
 // resolveListReferences resolves all list references and merges with inline lists
-func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, profile *nextdnsv1alpha1.NextDNSProfile) (*ResolvedLists, error) { //nolint:gocyclo // parallel per-list-kind (allow/deny/TLD) resolution branches; generic extraction deferred
+func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, profile *nextdnsv1alpha1.NextDNSProfile) (*ResolvedLists, error) {
 	resolved := &ResolvedLists{
 		Allowlist: make([]nextdns.DomainEntry, 0),
 		Denylist:  make([]nextdns.DomainEntry, 0),
@@ -441,17 +451,9 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 			return nil, fmt.Errorf("failed to get allowlist %s/%s: %w", ns, ref.Name, err)
 		}
 
-		count := 0
-		for _, entry := range allowlist.Spec.Domains {
-			active := entry.Active == nil || *entry.Active
-			resolved.Allowlist = append(resolved.Allowlist, nextdns.DomainEntry{
-				Domain: entry.Domain,
-				Active: active,
-			})
-			if active {
-				count++
-			}
-		}
+		entries := domainEntries(allowlist.Spec.Domains)
+		resolved.Allowlist = append(resolved.Allowlist, entries...)
+		count := countActiveEntries(entries)
 
 		resolved.ResourceStatus.Allowlists = append(resolved.ResourceStatus.Allowlists, nextdnsv1alpha1.ReferencedResourceStatus{
 			Name:      ref.Name,
@@ -462,13 +464,7 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 	}
 
 	// Add inline allowlist entries
-	for _, entry := range profile.Spec.Allowlist {
-		active := entry.Active == nil || *entry.Active
-		resolved.Allowlist = append(resolved.Allowlist, nextdns.DomainEntry{
-			Domain: entry.Domain,
-			Active: active,
-		})
-	}
+	resolved.Allowlist = append(resolved.Allowlist, domainEntries(profile.Spec.Allowlist)...)
 
 	// Resolve denylist references
 	for _, ref := range profile.Spec.DenylistRefs {
@@ -482,17 +478,9 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 			return nil, fmt.Errorf("failed to get denylist %s/%s: %w", ns, ref.Name, err)
 		}
 
-		count := 0
-		for _, entry := range denylist.Spec.Domains {
-			active := entry.Active == nil || *entry.Active
-			resolved.Denylist = append(resolved.Denylist, nextdns.DomainEntry{
-				Domain: entry.Domain,
-				Active: active,
-			})
-			if active {
-				count++
-			}
-		}
+		entries := domainEntries(denylist.Spec.Domains)
+		resolved.Denylist = append(resolved.Denylist, entries...)
+		count := countActiveEntries(entries)
 
 		resolved.ResourceStatus.Denylists = append(resolved.ResourceStatus.Denylists, nextdnsv1alpha1.ReferencedResourceStatus{
 			Name:      ref.Name,
@@ -503,13 +491,7 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 	}
 
 	// Add inline denylist entries
-	for _, entry := range profile.Spec.Denylist {
-		active := entry.Active == nil || *entry.Active
-		resolved.Denylist = append(resolved.Denylist, nextdns.DomainEntry{
-			Domain: entry.Domain,
-			Active: active,
-		})
-	}
+	resolved.Denylist = append(resolved.Denylist, domainEntries(profile.Spec.Denylist)...)
 
 	// Resolve TLD list references
 	for _, ref := range profile.Spec.TLDListRefs {
@@ -526,7 +508,7 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 		count := 0
 		for _, entry := range tldList.Spec.TLDs {
 			active := entry.Active == nil || *entry.Active
-			resolved.TLDs = append(resolved.TLDs, nextdns.DomainEntry{Domain: entry.TLD, Active: active})
+			resolved.TLDs = append(resolved.TLDs, nextdns.DomainEntry{Domain: normalizeDomainID(entry.TLD), Active: active})
 			if active {
 				count++
 			}
@@ -546,6 +528,13 @@ func (r *NextDNSProfileReconciler) resolveListReferences(ctx context.Context, pr
 // syncWithNextDNS syncs the profile with the NextDNS API
 func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile *nextdnsv1alpha1.NextDNSProfile, apiKey string, lists *ResolvedLists) error { //nolint:gocyclo // sequential per-setting sync with independent guards
 	logger := log.FromContext(ctx)
+
+	// An unknown timezone is accepted silently by NextDNS, so refuse it before any call.
+	if rec := recreationOf(profile); rec != nil {
+		if err := validateRecreationTimezone(rec.Timezone); err != nil {
+			return fmt.Errorf("invalid spec.parentalControl.recreation.timezone %q: %w", rec.Timezone, err)
+		}
+	}
 
 	// Create NextDNS client using factory
 	factory := r.ClientFactory
@@ -805,7 +794,7 @@ func (r *NextDNSProfileReconciler) syncWithNextDNS(ctx context.Context, profile 
 	}
 
 	// Sync allowlist
-	if allowlist := mergedListToSync(lists.Allowlist, profile.Spec.Allowlist != nil, len(profile.Spec.AllowlistRefs)); allowlist != nil {
+	if allowlist := mergedListToSync(dedupeEntries(lists.Allowlist), profile.Spec.Allowlist != nil, len(profile.Spec.AllowlistRefs)); allowlist != nil {
 		if err := ndClient.SyncAllowlist(ctx, profileID, allowlist); err != nil {
 			return fmt.Errorf("failed to sync allowlist: %w", err)
 		}
@@ -972,6 +961,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get privacy blocklists: %w", err)
 	}
 	for _, bl := range blocklists {
+		if bl == nil {
+			continue
+		}
 		observed.Privacy.Blocklists = append(observed.Privacy.Blocklists, nextdnsv1alpha1.ObservedBlocklistEntry{ID: bl.ID})
 	}
 
@@ -981,6 +973,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get privacy natives: %w", err)
 	}
 	for _, n := range natives {
+		if n == nil {
+			continue
+		}
 		observed.Privacy.Natives = append(observed.Privacy.Natives, nextdnsv1alpha1.ObservedNativeEntry{ID: n.ID})
 	}
 
@@ -1023,6 +1018,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get parental control categories: %w", err)
 	}
 	for _, cat := range categories {
+		if cat == nil {
+			continue
+		}
 		observed.ParentalControl.Categories = append(observed.ParentalControl.Categories, nextdnsv1alpha1.ObservedCategoryEntry{
 			ID:         cat.ID,
 			Active:     boolValue(cat.Active, false),
@@ -1036,6 +1034,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get parental control services: %w", err)
 	}
 	for _, svc := range services {
+		if svc == nil {
+			continue
+		}
 		observed.ParentalControl.Services = append(observed.ParentalControl.Services, nextdnsv1alpha1.ObservedServiceEntry{
 			ID:         svc.ID,
 			Active:     boolValue(svc.Active, false),
@@ -1049,7 +1050,11 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get denylist: %w", err)
 	}
 	for _, d := range denylist {
-		active := boolValue(d.Active, false)
+		if d == nil {
+			continue
+		}
+		// An entry without the active key is on at NextDNS, as on the managed path.
+		active := boolValue(d.Active, true)
 		observed.Denylist = append(observed.Denylist, nextdnsv1alpha1.ObservedDomainEntry{
 			Domain: d.ID,
 			Active: active,
@@ -1066,9 +1071,12 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get allowlist: %w", err)
 	}
 	for _, a := range allowlist {
+		if a == nil {
+			continue
+		}
 		observed.Allowlist = append(observed.Allowlist, nextdnsv1alpha1.ObservedDomainEntry{
 			Domain: a.ID,
-			Active: boolValue(a.Active, false),
+			Active: boolValue(a.Active, true),
 		})
 	}
 
@@ -1123,6 +1131,9 @@ func (r *NextDNSProfileReconciler) readFullProfile(ctx context.Context, ndClient
 		return nil, "", nil, fmt.Errorf("failed to get rewrites: %w", err)
 	}
 	for _, rw := range rewrites {
+		if rw == nil {
+			continue
+		}
 		observed.Rewrites = append(observed.Rewrites, nextdnsv1alpha1.ObservedRewriteEntry{
 			Name:    valueOr(rw.Name, ""),
 			Content: valueOr(rw.Content, ""),
@@ -1440,8 +1451,33 @@ func resolveCSAM(spec *nextdnsv1alpha1.NextDNSProfileSpec) *bool {
 	return new(boolValue(spec.Security.CSAM, true))
 }
 
-// recreationTimeRe is the CRD's HH:MM:SS pattern, compiled once.
+// recreationTimeRe is the CRD's HH:MM:SS start pattern, compiled once.
 var recreationTimeRe = regexp.MustCompile(nextdnsv1alpha1.RecreationTimePattern)
+
+// recreationEndRe is the CRD's end pattern: HH:MM:SS, or 24:00:00.
+var recreationEndRe = regexp.MustCompile(nextdnsv1alpha1.RecreationEndTimePattern)
+
+// recreationOf returns the profile's recreation schedule, or nil.
+func recreationOf(p *nextdnsv1alpha1.NextDNSProfile) *nextdnsv1alpha1.RecreationSpec {
+	if p.Spec.ParentalControl == nil {
+		return nil
+	}
+	return p.Spec.ParentalControl.Recreation
+}
+
+// validateRecreationTimezone reports whether tz is an IANA zone the operator
+// can load. NextDNS accepts any string, and "Local" is the host's zone, which
+// means nothing to NextDNS.
+func validateRecreationTimezone(tz string) error {
+	if tz == "" {
+		return errors.New("timezone is empty")
+	}
+	if tz == "Local" {
+		return errors.New(`"Local" is not an IANA time zone name`)
+	}
+	_, err := time.LoadLocation(tz)
+	return err
+}
 
 // suggestedInterval maps an observed day to a spec interval. A nil day gives
 // (nil, true); a time outside HH:MM:SS gives (nil, false).
@@ -1449,7 +1485,7 @@ func suggestedInterval(in *nextdnsv1alpha1.ObservedRecreationInterval) (*nextdns
 	if in == nil {
 		return nil, true
 	}
-	if !recreationTimeRe.MatchString(in.Start) || !recreationTimeRe.MatchString(in.End) {
+	if !recreationTimeRe.MatchString(in.Start) || !recreationEndRe.MatchString(in.End) {
 		return nil, false
 	}
 	return &nextdnsv1alpha1.RecreationInterval{Start: in.Start, End: in.End}, true
@@ -1465,7 +1501,7 @@ type dayPair struct {
 // returns nil unless the result would pass CRD validation: a timezone and at
 // least one day, with every time in HH:MM:SS (G7).
 func suggestedRecreation(r *nextdnsv1alpha1.ObservedRecreation) *nextdnsv1alpha1.RecreationSpec {
-	if r == nil || r.Timezone == "" || r.Times == nil {
+	if r == nil || r.Times == nil || validateRecreationTimezone(r.Timezone) != nil {
 		return nil
 	}
 	out := &nextdnsv1alpha1.RecreationSpec{Timezone: r.Timezone}
