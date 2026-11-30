@@ -12,6 +12,7 @@ type NextDNSDenylistSpec struct {
 
 	// Domains is the list of domains to block
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=5000
 	Domains []DomainEntry `json:"domains"`
 }
 
