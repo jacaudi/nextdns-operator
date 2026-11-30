@@ -95,6 +95,8 @@ The `observedConfig` also includes a `setup` section with DNS endpoint informati
 > - `blockedTLDs` lists the remote TLD blocks. To manage them, put them in a `NextDNSTLDList` and reference it via `spec.tldListRefs`; they are not repeated in `suggestedSpec.denylist`, and `spec.denylist` rejects single-label IDs. Inactive TLD entries appear only in `observedConfig.denylist`
 > - Remote denylist and allowlist entries whose ID fits the `domain` pattern are suggested; others (for example punycode TLDs or underscore names) are observed in `observedConfig` but not suggested
 
+Observe mode leaves `status.appliedTLDs` as it was; switching back to managed mode without TLD list refs removes those TLD entries from the remote denylist.
+
 ### Transitioning to Managed Mode
 
 Once you have inspected the observed configuration and are ready to manage the profile declaratively, follow these steps:
