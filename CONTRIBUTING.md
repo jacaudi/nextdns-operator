@@ -9,7 +9,7 @@ Thanks for helping improve the NextDNS Kubernetes Operator! This guide consolida
 - The linters `task ci` runs: [golangci-lint](https://golangci-lint.run) v2.15+, [actionlint](https://github.com/rhysd/actionlint), [yamllint](https://github.com/adrienverge/yamllint), [hadolint](https://github.com/hadolint/hadolint), and [Helm](https://helm.sh)
 - Docker (for container builds) and a Kubernetes cluster + `kubectl` (for install/deploy)
 
-`controller-gen` is installed automatically into `bin/` the first time a codegen task runs. It is not reinstalled when `CONTROLLER_TOOLS_VERSION` changes, so after switching to a branch that pins a different version, delete `bin/controller-gen` first.
+`controller-gen` and the `yq` that codegen uses are Go tool dependencies pinned in [`go.mod`](go.mod) (its `tool` block) and run with `go tool`, so codegen needs only Go and always uses the version the branch pins.
 
 ## Development flow
 
@@ -34,7 +34,7 @@ task manifests           # CRDs + ClusterRole -> config/crd/bases, config/rbac/r
 task generate-helm-rbac  # regenerate the Helm RBAC template from the kubebuilder role
 ```
 
-If you touched API types or RBAC markers, run `task generate manifests generate-helm-rbac`, then commit every changed file under `api/`, `config/`, and `chart/`.
+If you touched API types or RBAC markers, run `./hack/regenerate.sh` (all three, needs only Go; Renovate runs the same script after a controller-tools bump), then commit every changed file under `api/`, `config/`, and `chart/`.
 
 ## Deploying to a cluster
 
