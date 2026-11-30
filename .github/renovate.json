@@ -40,9 +40,18 @@
   ],
   "packageRules": [
     {
-      "description": "Regenerate deepcopy, CRDs, RBAC and the chart copies after controller-tools updates (gomod tracks it via the go.mod tool block). The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
-      "matchDepNames": [
+      "description": "controller-gen is a go.mod tool, so controller-tools shares the module graph with k8s.io/*: its bump can raise k8s.io/api and the rest. Move it in their group (github>jacaudi/renovate-config:kubernetes groups /^k8s\\.io// and controller-runtime), as jacaudi/towonel-operator does.",
+      "matchPackageNames": [
         "sigs.k8s.io/controller-tools"
+      ],
+      "groupName": "kubernetes-client-libraries"
+    },
+    {
+      "description": "Regenerate deepcopy, CRDs, RBAC and the chart copies after any update that can change generated output: controller-tools (gomod tracks it through the go.mod tool block), the k8s.io API types the CRDs embed, and the yq that writes the Helm RBAC template. The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
+      "matchPackageNames": [
+        "/^k8s\\.io//",
+        "sigs.k8s.io/controller-tools",
+        "github.com/mikefarah/yq/v4"
       ],
       "postUpgradeTasks": {
         "commands": [
