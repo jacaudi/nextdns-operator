@@ -325,7 +325,7 @@ type ParentalControlSpec struct {
 
 // RecreationSpec is the weekly recreation schedule.
 type RecreationSpec struct {
-	// Timezone is an IANA time zone name, such as Europe/Paris. The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string).
+	// Timezone is an IANA time zone name, such as Europe/Paris. The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string). Names are case-sensitive.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Timezone string `json:"timezone"`
