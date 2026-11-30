@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -220,13 +221,21 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Sync with NextDNS API
 	if err := r.syncWithNextDNS(ctx, profile, apiKey, resolvedLists); err != nil {
 		logger.Error(err, "Failed to sync with NextDNS")
-		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, "SyncFailed")
-		r.setCondition(profile, ConditionTypeSynced, metav1.ConditionFalse, "SyncFailed", err.Error())
-		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, "SyncFailed", "Failed to sync with NextDNS API")
+		reason, message, terminal := terminalAPIError(err, cmp.Or(profile.Status.ProfileID, profile.Spec.ProfileID))
+		requeue := 60 * time.Second
+		if terminal {
+			// Retrying cannot help; a Secret or spec change enqueues the profile.
+			requeue = CalculateSyncInterval(r.SyncPeriod)
+		} else {
+			reason, message = "SyncFailed", "Failed to sync with NextDNS API"
+		}
+		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, reason)
+		r.setCondition(profile, ConditionTypeSynced, metav1.ConditionFalse, reason, err.Error())
+		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reason, message)
 		if updateErr := r.Status().Update(ctx, profile); updateErr != nil {
 			logger.Error(updateErr, "Failed to update status")
 		}
-		return ctrl.Result{RequeueAfter: 60 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeue}, nil
 	}
 
 	// Capture status snapshot before updates
@@ -334,10 +343,14 @@ func (r *NextDNSProfileReconciler) handleDeletion(ctx context.Context, profile *
 				if err != nil {
 					logger.Error(err, "Failed to create NextDNS client for deletion")
 				} else {
-					if err := ndClient.DeleteProfile(ctx, profile.Status.ProfileID); err != nil {
+					err := ndClient.DeleteProfile(ctx, profile.Status.ProfileID)
+					switch {
+					case errors.Is(err, sdknextdns.ErrNotFound):
+						logger.Info("NextDNS profile already deleted", "profileID", profile.Status.ProfileID)
+					case err != nil:
 						logger.Error(err, "Failed to delete profile from NextDNS", "profileID", profile.Status.ProfileID)
 						// Continue with finalizer removal even if deletion fails
-					} else {
+					default:
 						logger.Info("Deleted NextDNS profile", "profileID", profile.Status.ProfileID)
 					}
 				}
@@ -879,12 +892,20 @@ func (r *NextDNSProfileReconciler) reconcileObserveMode(ctx context.Context, pro
 	observed, fingerprint, rawSetup, err := r.readFullProfile(ctx, ndClient, profile.Spec.ProfileID)
 	if err != nil {
 		logger.Error(err, "Failed to read full profile from NextDNS")
-		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, "ObserveFailed")
-		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, "ObserveFailed", err.Error())
+		reason, message, terminal := terminalAPIError(err, profile.Spec.ProfileID)
+		requeue := 60 * time.Second
+		if terminal {
+			// Retrying cannot help; a Secret or spec change enqueues the profile.
+			requeue = CalculateSyncInterval(r.SyncPeriod)
+		} else {
+			reason, message = "ObserveFailed", err.Error()
+		}
+		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, reason)
+		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reason, message)
 		if updateErr := r.Status().Update(ctx, profile); updateErr != nil {
 			logger.Error(updateErr, "Failed to update status")
 		}
-		return ctrl.Result{RequeueAfter: 60 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeue}, nil
 	}
 
 	// Capture status snapshot before updates
