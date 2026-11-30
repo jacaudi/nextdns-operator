@@ -22,9 +22,9 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `profileID` | string | No | | Existing NextDNS profile ID to adopt. If unset, a new profile is created |
 | `allowlistRefs` | ListReference[] | No | | References to NextDNSAllowlist resources |
 | `denylistRefs` | ListReference[] | No | | References to NextDNSDenylist resources |
-| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag. A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list. |
+| `tldListRefs` | ListReference[] | No | | References to NextDNSTLDList resources. Their entries form the TLD piece of the remote denylist (inactive ones as `active: false`), managed separately from the domain entries: when the profile sets neither `denylist` nor `denylistRefs`, the operator keeps every remote denylist entry it did not apply (see `status.appliedTLDs`) and replaces only its own TLD entries. Removing every TLD list ref removes the TLD entries the operator applied. An ID in both a TLD list and the domain entries is sent once, with the TLD list's `active` flag. A remote denylist entry with the same ID as a TLD-list entry is treated as the operator's: it takes the TLD list's active flag and is removed when that ID leaves every TLD list. NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
 | `allowlist` | DomainEntry[] | No | | Inline domains to allow (merged with allowlistRefs). An empty list with no `allowlistRefs` clears the remote allowlist; an absent field leaves it unchanged |
-| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` |
+| `denylist` | DomainEntry[] | No | | Inline domains to block (merged with denylistRefs); together they form the domain piece of the remote denylist. Omitting this field and `denylistRefs` leaves the remote domain entries unchanged. An empty list with no `denylistRefs` explicitly clears them; TLD-list entries are not affected. Single-label IDs (TLDs) are rejected: use a `NextDNSTLDList` NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
 | `security` | SecuritySpec | No | | Threat protection settings (see below) |
 | `privacy` | PrivacySpec | No | | Tracker and ad blocking settings (see below) |
 | `parentalControl` | ParentalControlSpec | No | | Content filtering settings (see below) |
@@ -82,7 +82,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `safeSearch` | *bool | `false` | Enforce safe search on search engines |
 | `youtubeRestrictedMode` | *bool | `false` | Enforce YouTube restricted mode |
 | `blockBypass` | *bool | `false` | Prevent bypassing parental controls |
-| `recreation` | RecreationSpec | | Weekly recreation schedule (see below). Omitting it leaves the remote schedule unchanged. When set, it replaces the remote schedule: a day left out is removed remotely, and category/service `recreation` flags are kept. It cannot be cleared through the CRD |
+| `recreation` | RecreationSpec | | Weekly recreation schedule (see below). Omitting it leaves the remote schedule unchanged. When set, it replaces the remote schedule: a day left out is removed remotely, and category/service `recreation` flags are kept. It cannot be cleared through the CRD. An unknown timezone fails the sync before any change is sent |
 
 Each `CategoryEntry` has:
 
@@ -104,9 +104,9 @@ Each `ServiceEntry` has:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `timezone` | string | Yes | IANA time zone name, such as `Europe/Paris`. Not validated by the CRD; an invalid name fails the sync |
+| `timezone` | string | Yes | IANA time zone name, such as `Europe/Paris`. The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string) |
 | `times.<day>.start` | string | Yes | Start time, `HH:MM:SS`. `<day>` is `monday` to `sunday`; omitted days have no interval |
-| `times.<day>.end` | string | Yes | End time, `HH:MM:SS` |
+| `times.<day>.end` | string | Yes | End time, `HH:MM:SS`, or `24:00:00` for midnight at the end of the day. An end earlier than `start` runs past midnight |
 
 At least one day must be set under `times`.
 
@@ -132,7 +132,7 @@ At least one day must be set under `times`.
 | Type | Fields | Description |
 |------|--------|-------------|
 | `ListReference` | `name` (required), `namespace` (optional) | Reference to a list CRD; namespace defaults to profile's namespace |
-| `DomainEntry` | `domain` (required), `active` (default: true), `reason` (optional) | Domain entry for allow/deny lists; supports wildcards (`*.example.com`) |
+| `DomainEntry` | `domain` (required), `active` (default: true), `reason` (optional) | Domain entry for allow/deny lists; a leading `*.` is stripped and IDs are lowercased before sending |
 | `RewriteEntry` | `from` (required), `to` (required), `active` (default: true) | DNS rewrite rule |
 | `ConfigMapRef` | `enabled` (default: false), `name` (optional) | ConfigMap export config; name defaults to `<profile-name>-nextdns` |
 
@@ -192,7 +192,7 @@ Each `DomainEntry` has:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `domain` | string | Yes | | Domain name (supports wildcards like `*.example.com`, max 253 chars) |
+| `domain` | string | Yes | | Domain name, max 253 chars. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase) |
 | `active` | *bool | No | `true` | Whether this entry is enabled |
 | `reason` | string | No | | Why this domain is allowlisted |
 
@@ -215,7 +215,7 @@ A reusable list of domains to block. Can be referenced by multiple `NextDNSProfi
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `description` | string | No | | Human-readable description of this denylist |
-| `domains` | DomainEntry[] | Yes (min 1) | | Domains to block |
+| `domains` | DomainEntry[] | Yes (min 1) | | Domains to block. NextDNS returns denylist entries newest-first; when the operator keeps remote entries it re-sends them in that order, so their order in the dashboard flips each sync. Order has no effect on blocking, and the PUT runs every sync anyway. |
 
 ### Status Fields
 

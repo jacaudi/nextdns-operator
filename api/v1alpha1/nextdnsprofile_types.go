@@ -318,14 +318,14 @@ type ParentalControlSpec struct {
 	// Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
 	// When set, it replaces the remote schedule: a day left out here is removed remotely, while the
 	// category and service recreation flags are kept.
-	// The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+	// The schedule cannot be cleared through the CRD; an unknown timezone fails the sync before any change is sent.
 	// +optional
 	Recreation *RecreationSpec `json:"recreation,omitempty"`
 }
 
 // RecreationSpec is the weekly recreation schedule.
 type RecreationSpec struct {
-	// Timezone is an IANA time zone name, such as Europe/Paris.
+	// Timezone is an IANA time zone name, such as Europe/Paris. The operator validates it and fails the sync with a clear message if it is unknown (NextDNS accepts any string).
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Timezone string `json:"timezone"`
@@ -360,6 +360,10 @@ type RecreationTimes struct {
 // TestRecreationTimePatternMatchesCRD enforces it.
 const RecreationTimePattern = `^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
 
+// RecreationEndTimePattern must equal the Pattern marker on RecreationInterval.End.
+// It also allows 24:00:00, midnight at the end of the day.
+const RecreationEndTimePattern = `^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$`
+
 // RecreationInterval is a start and end time of day.
 type RecreationInterval struct {
 	// Start is a time of day as HH:MM:SS (24-hour).
@@ -367,9 +371,9 @@ type RecreationInterval struct {
 	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
 	Start string `json:"start"`
 
-	// End is a time of day as HH:MM:SS (24-hour).
+	// End is a time of day as HH:MM:SS (24-hour), or 24:00:00 for midnight at the end of the day. An end earlier than start runs past midnight.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`
+	// +kubebuilder:validation:Pattern=`^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$`
 	End string `json:"end"`
 }
 

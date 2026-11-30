@@ -588,3 +588,159 @@ func TestSyncWithNextDNS_RemoteDenylistOddEntries(t *testing.T) {
 	require.Len(t, puts, 1)
 	assert.Equal(t, []nextdns.DomainEntry{{Domain: "keep.example", Active: true}, {Domain: "tk", Active: true}}, puts[0].Args[1])
 }
+
+// reconcileAgainstFake runs one Reconcile of a profile that carries its
+// finalizer through the real client wrapper against the fake NextDNS API, and
+// returns the API and the stored profile.
+func reconcileAgainstFake(t *testing.T, spec nextdnsv1alpha1.NextDNSProfileSpec, objs ...client.Object) (*fakeNextDNS, *nextdnsv1alpha1.NextDNSProfile) {
+	t.Helper()
+	api, srv := newFakeNextDNS(t, "", "")
+
+	spec.Name = "Normalise"
+	spec.CredentialsRef = nextdnsv1alpha1.SecretKeySelector{Name: "nextdns-credentials"}
+	profile := &nextdnsv1alpha1.NextDNSProfile{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "default", Generation: 1, Finalizers: []string{FinalizerName}},
+		Spec:       spec,
+		Status:     nextdnsv1alpha1.NextDNSProfileStatus{ProfileID: fakeProfileID},
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "nextdns-credentials", Namespace: "default"},
+		Data:       map[string][]byte{"api-key": []byte(fakeAPIKey)},
+	}
+	scheme := newTestScheme()
+	k8s := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(append(objs, profile, secret)...).
+		WithStatusSubresource(profile).
+		WithInterceptorFuncs(interceptor.Funcs{Get: keepEmptyLists(spec)}).
+		Build()
+	r := &NextDNSProfileReconciler{
+		Client: k8s,
+		Scheme: scheme,
+		ClientFactory: func(apiKey string) (nextdns.ClientInterface, error) {
+			return nextdns.NewClient(apiKey, nextdns.WithBaseURL(srv.URL))
+		},
+	}
+	key := types.NamespacedName{Name: "p", Namespace: "default"}
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	got := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, k8s.Get(t.Context(), key, got))
+	return api, got
+}
+
+// putBody returns the canonical JSON body of the single PUT to path, or fails.
+func putBody(t *testing.T, api *fakeNextDNS, path string) string {
+	t.Helper()
+	var bodies []string
+	for _, rq := range api.Requests() {
+		if rq.Method == "PUT" && rq.Path == path {
+			bodies = append(bodies, string(rq.Body))
+		}
+	}
+	require.Len(t, bodies, 1, "PUT %s", path)
+	return bodies[0]
+}
+
+func requireSynced(t *testing.T, p *nextdnsv1alpha1.NextDNSProfile) {
+	t.Helper()
+	synced := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeSynced)
+	require.NotNil(t, synced)
+	require.Equal(t, metav1.ConditionTrue, synced.Status, "%s: %s", synced.Reason, synced.Message)
+}
+
+func TestSyncDenylist_StripsWildcard(t *testing.T) {
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		Denylist: []nextdnsv1alpha1.DomainEntry{{Domain: "*.ads.example"}, {Domain: "ads.example", Active: new(false)}},
+	})
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"ads.example"}]`, putBody(t, api, "/profiles/abc123/denylist"))
+}
+
+func TestSyncAllowlist_StripsWildcard(t *testing.T) {
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		Allowlist: []nextdnsv1alpha1.DomainEntry{{Domain: "*.ok.example"}, {Domain: "ok.example", Active: new(false)}},
+	})
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"ok.example"}]`, putBody(t, api, "/profiles/abc123/allowlist"))
+}
+
+func TestSyncDenylist_LowercasesIDs(t *testing.T) {
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		Denylist: []nextdnsv1alpha1.DomainEntry{{Domain: "Upper.Example.COM"}},
+	})
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"upper.example.com"}]`, putBody(t, api, "/profiles/abc123/denylist"))
+}
+
+func TestSyncDenylist_CaseDuplicateWithTLD(t *testing.T) {
+	api, p := reconcileAgainstFake(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		Denylist:    []nextdnsv1alpha1.DomainEntry{{Domain: "CO.UK", Active: new(false)}},
+		TLDListRefs: []nextdnsv1alpha1.ListReference{{Name: "t1"}},
+	}, tldListObj("t1", "co.uk"))
+
+	requireSynced(t, p)
+	assert.JSONEq(t, `[{"active":true,"id":"co.uk"}]`, putBody(t, api, "/profiles/abc123/denylist"))
+}
+
+func TestSyncWithNextDNS_InvalidRecreationTimezone(t *testing.T) {
+	rig := newRefsTestRig(t, nextdnsv1alpha1.NextDNSProfileSpec{
+		ParentalControl: &nextdnsv1alpha1.ParentalControlSpec{Recreation: &nextdnsv1alpha1.RecreationSpec{
+			Timezone: "Mars/Olympus",
+			Times: nextdnsv1alpha1.RecreationTimes{
+				Monday: &nextdnsv1alpha1.RecreationInterval{Start: "18:00:00", End: "20:00:00"},
+			},
+		}},
+	})
+
+	rig.reconcile(nil)
+
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, rig.k8s.Get(t.Context(), rig.key, p))
+	synced := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeSynced)
+	require.NotNil(t, synced)
+	assert.Equal(t, metav1.ConditionFalse, synced.Status)
+	assert.Equal(t, "SyncFailed", synced.Reason)
+	assert.Contains(t, synced.Message, "Mars/Olympus")
+	assert.Empty(t, callsTo(rig.mock, "UpdateProfile"))
+	assert.Empty(t, callsTo(rig.mock, "UpdateParentalControl"))
+}
+
+// TestReadFullProfile_DenylistEntryWithoutActiveIsActive: observe mode reads an
+// entry without the active key as active (as the managed path does) and skips
+// nil elements in every list.
+func TestReadFullProfile_DenylistEntryWithoutActiveIsActive(t *testing.T) {
+	mock := nextdns.NewMockClient()
+	mock.SetProfile("abc123", "Nil Elements", "fp")
+	mock.Denylists["abc123"] = []*sdknextdns.DenylistEntry{{ID: "a.example"}, nil}
+	mock.Allowlists["abc123"] = []*sdknextdns.AllowlistEntry{{ID: "b.example"}, nil}
+	mock.PrivacyBlocklists["abc123"] = []*sdknextdns.PrivacyBlocklist{nil}
+	mock.PrivacyNatives["abc123"] = []*sdknextdns.PrivacyNative{nil}
+	mock.ParentalControlCategories["abc123"] = []*sdknextdns.ParentalControlCategoryEntry{nil}
+	mock.ParentalControlServices["abc123"] = []*sdknextdns.ParentalControlServiceEntry{nil}
+	mock.Rewrites["abc123"] = []*sdknextdns.Rewrite{nil}
+
+	r := &NextDNSProfileReconciler{}
+	var (
+		observed *nextdnsv1alpha1.ObservedConfig
+		err      error
+	)
+	require.NotPanics(t, func() { observed, _, _, err = r.readFullProfile(t.Context(), mock, "abc123") })
+	require.NoError(t, err)
+
+	assert.Equal(t, []nextdnsv1alpha1.ObservedDomainEntry{{Domain: "a.example", Active: true}}, observed.Denylist)
+	assert.Equal(t, []nextdnsv1alpha1.ObservedDomainEntry{{Domain: "b.example", Active: true}}, observed.Allowlist)
+	assert.Empty(t, observed.Privacy.Blocklists)
+	assert.Empty(t, observed.Privacy.Natives)
+	assert.Empty(t, observed.ParentalControl.Categories)
+	assert.Empty(t, observed.ParentalControl.Services)
+	assert.Empty(t, observed.Rewrites)
+
+	s := buildSuggestedSpec(observed)
+	require.Len(t, s.Denylist, 1)
+	assert.Equal(t, new(true), s.Denylist[0].Active)
+}

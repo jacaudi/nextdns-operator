@@ -143,3 +143,38 @@ func TestMergedListToSync(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeDomainID(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"*.Ads.Example", "ads.example"},
+		{"ads.example", "ads.example"},
+		{"Upper.Example.COM", "upper.example.com"},
+		{"*.*.x.example", "*.x.example"}, // only one leading "*." is stripped; the CRD pattern forbids a second
+	}
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			if got := normalizeDomainID(tc.in); got != tc.want {
+				t.Errorf("normalizeDomainID(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateRecreationTimezone(t *testing.T) {
+	tests := []struct {
+		tz      string
+		wantErr bool
+	}{
+		{"Europe/Paris", false},
+		{"Mars/Olympus", true},
+		{"", true},
+		{"Local", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.tz, func(t *testing.T) {
+			if err := validateRecreationTimezone(tc.tz); (err != nil) != tc.wantErr {
+				t.Errorf("validateRecreationTimezone(%q) = %v, wantErr %v", tc.tz, err, tc.wantErr)
+			}
+		})
+	}
+}

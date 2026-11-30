@@ -44,7 +44,7 @@ const DomainPattern = `^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[
 
 // DomainEntry represents a domain in allow/deny lists
 type DomainEntry struct {
-	// Domain is the domain name (supports wildcards like *.example.com)
+	// Domain is the domain name. NextDNS entries cover subdomains, so a leading "*." is accepted but stripped before sending (*.example.com is sent as example.com), and IDs are lowercased (NextDNS rejects uppercase).
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253

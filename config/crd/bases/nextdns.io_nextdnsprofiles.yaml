@@ -63,8 +63,10 @@ spec:
                       description: Active indicates if this entry is enabled
                       type: boolean
                     domain:
-                      description: Domain is the domain name (supports wildcards like
-                        *.example.com)
+                      description: Domain is the domain name. NextDNS entries cover
+                        subdomains, so a leading "*." is accepted but stripped before
+                        sending (*.example.com is sent as example.com), and IDs are
+                        lowercased (NextDNS rejects uppercase).
                       maxLength: 253
                       minLength: 1
                       pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$
@@ -142,8 +144,10 @@ spec:
                       description: Active indicates if this entry is enabled
                       type: boolean
                     domain:
-                      description: Domain is the domain name (supports wildcards like
-                        *.example.com)
+                      description: Domain is the domain name. NextDNS entries cover
+                        subdomains, so a leading "*." is accepted but stripped before
+                        sending (*.example.com is sent as example.com), and IDs are
+                        lowercased (NextDNS rejects uppercase).
                       maxLength: 253
                       minLength: 1
                       pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$
@@ -226,7 +230,7 @@ spec:
                       Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
                       When set, it replaces the remote schedule: a day left out here is removed remotely, while the
                       category and service recreation flags are kept.
-                      The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+                      The schedule cannot be cleared through the CRD; an unknown timezone fails the sync before any change is sent.
                     properties:
                       times:
                         description: Times lists the recreation interval for each
@@ -238,8 +242,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -254,8 +260,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -270,8 +278,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -286,8 +296,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -302,8 +314,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -318,8 +332,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -334,8 +350,10 @@ spec:
                               of day.
                             properties:
                               end:
-                                description: End is a time of day as HH:MM:SS (24-hour).
-                                pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                description: End is a time of day as HH:MM:SS (24-hour),
+                                  or 24:00:00 for midnight at the end of the day.
+                                  An end earlier than start runs past midnight.
+                                pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                 type: string
                               start:
                                 description: Start is a time of day as HH:MM:SS (24-hour).
@@ -348,6 +366,8 @@ spec:
                         type: object
                       timezone:
                         description: Timezone is an IANA time zone name, such as Europe/Paris.
+                          The operator validates it and fails the sync with a clear
+                          message if it is unknown (NextDNS accepts any string).
                         minLength: 1
                         type: string
                     required:
@@ -1319,8 +1339,10 @@ spec:
                           description: Active indicates if this entry is enabled
                           type: boolean
                         domain:
-                          description: Domain is the domain name (supports wildcards
-                            like *.example.com)
+                          description: Domain is the domain name. NextDNS entries
+                            cover subdomains, so a leading "*." is accepted but stripped
+                            before sending (*.example.com is sent as example.com),
+                            and IDs are lowercased (NextDNS rejects uppercase).
                           maxLength: 253
                           minLength: 1
                           pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$
@@ -1350,8 +1372,10 @@ spec:
                           description: Active indicates if this entry is enabled
                           type: boolean
                         domain:
-                          description: Domain is the domain name (supports wildcards
-                            like *.example.com)
+                          description: Domain is the domain name. NextDNS entries
+                            cover subdomains, so a leading "*." is accepted but stripped
+                            before sending (*.example.com is sent as example.com),
+                            and IDs are lowercased (NextDNS rejects uppercase).
                           maxLength: 253
                           minLength: 1
                           pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$
@@ -1404,7 +1428,7 @@ spec:
                           Recreation is the weekly recreation schedule. Omitting it leaves the remote schedule unchanged.
                           When set, it replaces the remote schedule: a day left out here is removed remotely, while the
                           category and service recreation flags are kept.
-                          The schedule cannot be cleared through the CRD; the timezone is not validated here and an invalid one fails the sync.
+                          The schedule cannot be cleared through the CRD; an unknown timezone fails the sync before any change is sent.
                         properties:
                           times:
                             description: Times lists the recreation interval for each
@@ -1417,8 +1441,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1435,8 +1461,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1453,8 +1481,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1471,8 +1501,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1489,8 +1521,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1507,8 +1541,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1525,8 +1561,10 @@ spec:
                                 properties:
                                   end:
                                     description: End is a time of day as HH:MM:SS
-                                      (24-hour).
-                                    pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$
+                                      (24-hour), or 24:00:00 for midnight at the end
+                                      of the day. An end earlier than start runs past
+                                      midnight.
+                                    pattern: ^(([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]|24:00:00)$
                                     type: string
                                   start:
                                     description: Start is a time of day as HH:MM:SS
@@ -1540,7 +1578,9 @@ spec:
                             type: object
                           timezone:
                             description: Timezone is an IANA time zone name, such
-                              as Europe/Paris.
+                              as Europe/Paris. The operator validates it and fails
+                              the sync with a clear message if it is unknown (NextDNS
+                              accepts any string).
                             minLength: 1
                             type: string
                         required:

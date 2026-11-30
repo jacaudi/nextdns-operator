@@ -82,6 +82,15 @@ func countActiveTLDs(tlds []nextdnsv1alpha1.TLDEntry) int {
 	return count
 }
 
+// normalizeDomainID turns a spec domain into the ID NextDNS accepts. NextDNS
+// entries already cover subdomains, so a single leading "*." is dropped
+// (*.example.com is sent as example.com), and the ID is lowercased because
+// NextDNS rejects uppercase. Normalising at the source makes dedupeEntries and
+// denylistWithTLDs case-insensitive.
+func normalizeDomainID(id string) string {
+	return strings.ToLower(strings.TrimPrefix(id, "*."))
+}
+
 // dedupeEntries collapses a repeated Domain into its first position, active if
 // any occurrence is.
 func dedupeEntries(entries []nextdns.DomainEntry) []nextdns.DomainEntry {

@@ -110,3 +110,41 @@ func TestStatusValidationCatchesInvalidSuggestion(t *testing.T) {
 	}
 	assert.True(t, found, "no error mentions suggestedSpec.denylist: %v", errs)
 }
+
+// TestRecreationEndOfDayValidatesAgainstCRD: NextDNS accepts an end of 24:00:00
+// and an overnight window, but never a start of 24:00:00.
+func TestRecreationEndOfDayValidatesAgainstCRD(t *testing.T) {
+	tests := []struct {
+		name       string
+		start, end string
+		wantErr    string
+	}{
+		{"end of day", "22:00:00", "24:00:00", ""},
+		{"start 24:00:00", "24:00:00", "23:00:00", "start"},
+		{"overnight", "22:00:00", "02:00:00", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &nextdnsv1alpha1.NextDNSProfile{Spec: nextdnsv1alpha1.NextDNSProfileSpec{
+				Name:           "p",
+				CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "creds"},
+				ParentalControl: &nextdnsv1alpha1.ParentalControlSpec{Recreation: &nextdnsv1alpha1.RecreationSpec{
+					Timezone: "Europe/Paris",
+					Times: nextdnsv1alpha1.RecreationTimes{
+						Monday: &nextdnsv1alpha1.RecreationInterval{Start: tc.start, End: tc.end},
+					},
+				}},
+			}}
+			p.Name, p.Namespace = "p", "default"
+
+			errs := validateProfileAgainstCRD(t, p)
+
+			if tc.wantErr == "" {
+				assert.Empty(t, errs)
+				return
+			}
+			require.NotEmpty(t, errs)
+			assert.Contains(t, errs[0].Error(), tc.wantErr)
+		})
+	}
+}
