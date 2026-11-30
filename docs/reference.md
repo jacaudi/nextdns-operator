@@ -6,6 +6,14 @@ Complete field reference for all 5 NextDNS Operator custom resources, including 
 
 ---
 
+## Upgrading
+
+### TLDs applied by earlier releases
+
+TLD entries that an earlier release applied through `/security/tlds`, and that are no longer in any `NextDNSTLDList`, stay on the remote denylist as ordinary entries: this release only removes the TLD entries it recorded in `status.appliedTLDs`. Remove such stale TLDs by hand in the NextDNS dashboard (Denylist).
+
+---
+
 ## NextDNSProfile
 
 The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps to one profile in the NextDNS dashboard.
@@ -32,7 +40,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `settings` | SettingsSpec | No | | Logging, performance, and other options (see below) |
 | `configMapRef` | ConfigMapRef | No | | Enable ConfigMap creation with connection details |
 
-> **Upgrading from a release without `status.appliedTLDs`:** TLD entries an earlier release applied that are no longer in any TLD list stay on the remote denylist as ordinary entries; remove them in the dashboard.
+> **Upgrading from a release without `status.appliedTLDs`:** see [Upgrading](#upgrading).
 
 **SecuritySpec:**
 
@@ -192,7 +200,7 @@ Each `DomainEntry` has:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `domain` | string | Yes | | Domain name, max 253 chars. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase) |
+| `domain` | string | Yes | | Domain name, max 253 chars. Punycode (`xn--`) labels, the last one included, are accepted; write Unicode names in Punycode. NextDNS entries cover subdomains, so a leading `*.` is accepted but stripped before sending (`*.example.com` is sent as `example.com`), and IDs are lowercased (NextDNS rejects uppercase) |
 | `active` | *bool | No | `true` | Whether this entry is enabled |
 | `reason` | string | No | | Why this domain is allowlisted |
 
