@@ -57,13 +57,15 @@ spec:
                       description: Active indicates if this entry is enabled
                       type: boolean
                     domain:
-                      description: Domain is the domain name. NextDNS entries cover
-                        subdomains, so a leading "*." is accepted but stripped before
-                        sending (*.example.com is sent as example.com), and IDs are
-                        lowercased (NextDNS rejects uppercase).
+                      description: Domain is the domain name; Punycode (xn--) labels
+                        are accepted, the last one included, and Unicode must be written
+                        in Punycode. NextDNS entries cover subdomains, so a leading
+                        "*." is accepted but stripped before sending (*.example.com
+                        is sent as example.com), and IDs are lowercased (NextDNS rejects
+                        uppercase).
                       maxLength: 253
                       minLength: 1
-                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$
+                      pattern: ^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}|xn--[a-z0-9-]+)$
                       type: string
                     reason:
                       description: Reason documents why this domain is in the list
