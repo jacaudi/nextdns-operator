@@ -1010,3 +1010,19 @@ func dig(m map[string]any, keys ...string) any {
 	}
 	return cur
 }
+
+func TestDomainPattern(t *testing.T) {
+	re := regexp.MustCompile(DomainPattern)
+	for _, s := range []string{"xn--bcher-kva.xn--p1ai", "example.xn--p1ai", "ads.example", "*.ads.example"} {
+		assert.True(t, re.MatchString(s), s)
+	}
+	for _, s := range []string{"b\u00fccher.example", "example.b\u00fccher", "zip", "example.xn--"} {
+		assert.False(t, re.MatchString(s), s)
+	}
+}
+
+func TestTLDPattern(t *testing.T) {
+	re := regexp.MustCompile(TLDPattern)
+	assert.True(t, re.MatchString("xn--p1ai"))
+	assert.False(t, re.MatchString("b\u00fccher"))
+}

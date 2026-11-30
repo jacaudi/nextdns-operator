@@ -73,6 +73,7 @@ func validationObserved() *nextdnsv1alpha1.ObservedConfig {
 			{Domain: "bad.example", Active: true},
 			{Domain: "xyz", Active: false},
 			{Domain: "example.xn--p1ai", Active: true},
+			{Domain: "under_score.example", Active: true},
 		},
 		BlockedTLDs: []string{"zip"},
 		Allowlist: []nextdnsv1alpha1.ObservedDomainEntry{

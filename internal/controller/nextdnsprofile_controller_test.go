@@ -4150,6 +4150,7 @@ func TestReadFullProfile_TLDsAndUnsuggestableEntries(t *testing.T) {
 		{ID: "bad.example", Active: new(true)},
 		{ID: "xyz", Active: new(false)},
 		{ID: "example.xn--p1ai", Active: new(true)},
+		{ID: "under_score.example", Active: new(true)},
 	}
 	mock.Allowlists["abc123"] = []*sdknextdns.AllowlistEntry{
 		{ID: "under_score.example", Active: new(true)},
@@ -4165,6 +4166,7 @@ func TestReadFullProfile_TLDsAndUnsuggestableEntries(t *testing.T) {
 		{Domain: "bad.example", Active: true},
 		{Domain: "xyz", Active: false},
 		{Domain: "example.xn--p1ai", Active: true},
+		{Domain: "under_score.example", Active: true},
 	}, observed.Denylist)
 	assert.Equal(t, []nextdnsv1alpha1.ObservedDomainEntry{
 		{Domain: "under_score.example", Active: true},
@@ -4174,7 +4176,10 @@ func TestReadFullProfile_TLDsAndUnsuggestableEntries(t *testing.T) {
 
 	suggested := buildSuggestedSpec(observed)
 	assert.Equal(t, []string{"zip"}, suggested.BlockedTLDs)
-	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "bad.example", Active: new(true)}}, suggested.Denylist)
+	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{
+		{Domain: "bad.example", Active: new(true)},
+		{Domain: "example.xn--p1ai", Active: new(true)},
+	}, suggested.Denylist)
 	assert.Equal(t, []nextdnsv1alpha1.DomainEntry{{Domain: "ok.example", Active: new(true)}}, suggested.Allowlist)
 }
 
