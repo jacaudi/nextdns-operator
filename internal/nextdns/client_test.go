@@ -71,7 +71,7 @@ func TestMockClient_GetProfile(t *testing.T) {
 
 	// Get non-existent profile
 	_, err = mock.GetProfile(context.Background(), "non-existent")
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, sdknextdns.ErrNotFound, "the mock must fail like the real client, which answers 404")
 }
 
 func TestMockClient_UpdateProfile(t *testing.T) {
