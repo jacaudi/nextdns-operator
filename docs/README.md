@@ -48,6 +48,7 @@ SYNC_PERIOD=0 ./nextdns-operator
 **Behavior:**
 - Syncs include +/-10% jitter to prevent all resources from hitting the API simultaneously
 - Each profile makes ~1 API call per sync period
+- A rotated API key in the credentials Secret is used at the next sync; with `0`, only at the next event for the profile (see [Rotating the API key](reference.md#rotating-the-api-key))
 - List resources (allowlist, denylist, tldlist) sync status but don't call the NextDNS API directly
 - Setting to `0` disables periodic syncing (event-driven only)
 
@@ -68,6 +69,10 @@ kubectl describe nextdnsprofile my-profile
 1. **Invalid API key**: Verify the Secret exists and contains a valid key.
    ```bash
    kubectl get secret nextdns-credentials -o jsonpath='{.data.api-key}' | base64 -d
+   ```
+   A missing Secret or key is retried every 30 seconds. A key NextDNS refuses (`Unauthorized`) is retried at the sync period (hourly when it is `0`); to retry at once after fixing the Secret:
+   ```bash
+   kubectl annotate nextdnsprofile my-profile nextdns.io/reconcile="$(date +%s)" --overwrite
    ```
 2. **API rate limiting**: The operator may be hitting NextDNS API rate limits. Check operator logs for 429 errors.
    ```bash

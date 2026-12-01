@@ -8,6 +8,10 @@ Complete field reference for all 5 NextDNS Operator custom resources, including 
 
 ## Upgrading
 
+### Secrets are read live, not watched
+
+The operator no longer lists or watches Secrets; its RBAC on Secrets is `get` only. A change to a credentials Secret no longer reconciles the profile at once: the new key is used at the profile's next reconcile (see [Rotating the API key](#rotating-the-api-key)). Annotate the profile to apply it at once. Roll back the chart (its RBAC) and the image together: an older image under the new ClusterRole cannot start its Secret watch and exits.
+
 ### A cross-namespace `credentialsRef` needs a ReferenceGrant
 
 A `NextDNSProfile` whose `credentialsRef.namespace` names another namespace now uses that Secret only when a `ReferenceGrant` (`gateway.networking.k8s.io/v1`, Gateway API v1.5+) in the Secret's namespace allows it. Without one the profile reports `Ready=False` with reason `CredentialsRefNotPermitted` and stops syncing; the remote NextDNS profile is left as is. A `NextDNSCoreDNS` using it keeps its running CoreDNS pods, but reports `Ready=False` with reason `ProfileNotReady` and applies no spec change until the profile is ready again. Same-namespace references are unaffected.
@@ -48,6 +52,19 @@ Only the operator may write `nextdnsprofiles/status`, because it is the trust bo
 
 Anyone who can patch the status subresource can point a profile's sync at another NextDNS profile reachable with the same API key. The chart and `config/rbac` grant `nextdnsprofiles/status` write (`get`, `patch`, `update`) only to the operator's ServiceAccount, through its own ClusterRole and ClusterRoleBinding. Neither ships an aggregated `edit`/`admin` role. Keep it that way: don't grant `patch` or `update` on `nextdnsprofiles/status` to users or other workloads, and check any aggregated or custom roles in your cluster (cluster-admin always has it).
 
+## Rotating the API key
+
+The operator reads the credentials Secret directly from the API server at every reconcile of the profile; it does not cache or watch Secrets, and its RBAC on Secrets is `get` only. A new key in the Secret is therefore used at the profile's next reconcile, not at once:
+
+| `--sync-period` | When a rotated key is used |
+|-----------------|----------------------------|
+| Default `1h` (or any value above 0) | At the next periodic sync, within the sync period (±10%) |
+| `0` | At the next event for the profile: a spec, label or annotation change, a change to a referenced list or to a ReferenceGrant allowing it, an operator restart, or controller-runtime's informer resync (every 10 hours by default) |
+
+To use the new key at once, touch the profile: `kubectl annotate nextdnsprofile <name> nextdns.io/reconcile="$(date +%s)" --overwrite`.
+
+Revoke the old key in NextDNS only after the Secret holds the new one. If a reconcile runs with a key NextDNS already refuses, the profile reports `Ready=False` with reason `Unauthorized` and is retried at the sync period, hourly when it is `0`; each retry reads the Secret again, so it recovers within that interval once the Secret holds a valid key. A missing Secret or key (`CredentialsNotFound`) is retried every 30 seconds.
+
 ## Cross-namespace credentials
 
 By default a `NextDNSProfile` reads its API key only from a Secret in its own namespace. To use a Secret in another namespace, create a `ReferenceGrant` in the Secret's namespace that allows `NextDNSProfile` from the profile's namespace to that Secret:
@@ -69,7 +86,7 @@ spec:
       name: nextdns-credentials  # omit to allow every Secret in dns-system
 ```
 
-The operator checks the grant before it reads the Secret, and a refused reference gets the same message whether or not the Secret exists. Creating, changing or deleting a grant takes effect at once. When a grant is deleted, the profiles that relied on it report `CredentialsRefNotPermitted`. Deleting such a profile then removes it without deleting its remote NextDNS profile, because the operator may no longer use the key. This holds for any credentials error at deletion, such as a missing Secret or a failed ReferenceGrant read: the remote profile stays in NextDNS and must be deleted in the dashboard. Changes to a Secret in another namespace reconcile only the profiles a grant allows.
+The operator checks the grant before it reads the Secret, and a refused reference gets the same message whether or not the Secret exists. Creating, changing or deleting a grant takes effect at once. When a grant is deleted, the profiles that relied on it report `CredentialsRefNotPermitted`. Deleting such a profile then removes it without deleting its remote NextDNS profile, because the operator may no longer use the key. This holds for any credentials error at deletion, such as a missing Secret or a failed ReferenceGrant read: the remote profile stays in NextDNS and must be deleted in the dashboard.
 
 Treat the right to create `ReferenceGrant`s in a namespace like the right to read its Secrets: a grant lets every `NextDNSProfile` in the `from` namespace use the Secret's value as its API key. Always set `to.name`. A grant names namespaces, not objects, so it still applies if the `from` namespace is deleted and created again. This chart grants `referencegrants` write to no one; check the roles in your cluster before delegating it.
 
@@ -245,7 +262,7 @@ At least one day must be set under `times`.
 | **ReferencesResolved** | All referenced lists exist and are ready | One or more list references are missing or not ready |
 | **ObserveOnly** | Profile is in observe-only mode (reading remote, not writing) | Profile is in managed mode |
 
-A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mode, **Synced**) to False with its own reason, and the operator retries only at the sync period (`--sync-period`; hourly when it is 0) instead of every 60 seconds. A change to the credentials Secret or to the spec reconciles the profile at once. The same reason labels `nextdns_profiles_sync_errors_total`.
+A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mode, **Synced**) to False with its own reason, and the operator retries only at the sync period (`--sync-period`; hourly when it is 0) instead of every 60 seconds. A change to the spec reconciles the profile at once; a new key in the credentials Secret is read at that retry or at the next reconcile (see [Rotating the API key](#rotating-the-api-key)). The same reason labels `nextdns_profiles_sync_errors_total`.
 
 | Reason | Cause | Fix |
 |--------|-------|-----|

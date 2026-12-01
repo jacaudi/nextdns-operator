@@ -236,8 +236,9 @@ func TestReconcile_ObserveAPIErrors(t *testing.T) {
 }
 
 // TestReconcile_UnauthorizedRecoversOnKeyChange shows the next reconcile after
-// the Secret gets a key NextDNS accepts leaves the terminal state. (The Secret
-// watch that enqueues it is tested through findProfilesForSecret.)
+// the Secret gets a key NextDNS accepts leaves the terminal state. (There is no
+// Secret watch: the next reconcile is the slow retry or another event; see
+// TestRotation_SyncOffRevokedKeyRetriesHourly.)
 func TestReconcile_UnauthorizedRecoversOnKeyChange(t *testing.T) {
 	api, _ := newFakeNextDNS(t, `[]`, "")
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

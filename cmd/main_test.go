@@ -5,13 +5,16 @@ import (
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestSetupLogger_DefaultLevel(t *testing.T) {
@@ -231,4 +234,16 @@ func TestDiscoveryErrorIsFatal(t *testing.T) {
 	assert.True(t, discoveryErrorIsFatal(failed(gatewayV1)))
 	assert.True(t, discoveryErrorIsFatal(failed(schema.GroupVersion{Group: "metrics.k8s.io", Version: "v1beta1"}, gatewayV1)))
 	assert.True(t, discoveryErrorIsFatal(errors.New("connection refused")))
+}
+
+// The manager must read Secrets live: the ClusterRole grants only get on
+// Secrets, so a cached read would start an informer that can never sync.
+func TestManagerOptions_SecretsUncached(t *testing.T) {
+	opts := managerOptions(":8080", ":8081", false)
+	require.NotNil(t, opts.Client.Cache)
+	assert.True(t, slices.ContainsFunc(opts.Client.Cache.DisableFor, func(o client.Object) bool {
+		_, ok := o.(*corev1.Secret)
+		return ok
+	}), "Secrets are read from the cache")
+	assert.Equal(t, scheme, opts.Scheme)
 }
