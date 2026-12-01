@@ -20,11 +20,12 @@ import (
 )
 
 // startEnvtest starts a real kube-apiserver with the operator's CRDs and
-// returns a client for it. It skips when KUBEBUILDER_ASSETS is not set.
+// returns a client for it. It fails when KUBEBUILDER_ASSETS is not set: a
+// skipped envtest is a test that never ran.
 func startEnvtest(t *testing.T) client.Client {
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("KUBEBUILDER_ASSETS not set")
+		t.Fatal("KUBEBUILDER_ASSETS is unset or empty: envtest assets are required; run `task test`, and if it was set by `setup-envtest use`, check that command did not fail")
 	}
 
 	env := &envtest.Environment{

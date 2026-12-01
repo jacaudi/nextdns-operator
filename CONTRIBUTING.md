@@ -15,7 +15,7 @@ Thanks for helping improve the NextDNS Kubernetes Operator! This guide consolida
 
 ```bash
 task ci              # everything CI runs: lint, tests + coverage floor, generated-artifact check. Run before pushing.
-task test            # tests only (race detector)
+task test            # tests only (race detector); a bare `go test ./...` needs the envtest assets, so use `task test`
 task lint            # static checks only (golangci-lint, actionlint, yamllint, hadolint, helm lint + template)
 task go:fmt          # format Go sources
 task build           # build the operator binary into bin/manager
