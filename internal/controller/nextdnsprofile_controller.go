@@ -50,25 +50,6 @@ const (
 	ConditionTypeObserveOnly = "ObserveOnly"
 )
 
-const (
-	// credentialsRefIndexField is the field index key for looking up profiles by their secret reference
-	credentialsRefIndexField = ".spec.credentialsRef" //nolint:gosec // G101: field-index key name, not a credential
-)
-
-// credentialsRefIndexFunc extracts the secret reference key (namespace/name) from a NextDNSProfile
-// for use with controller-runtime's field indexer. This enables efficient lookups when a Secret changes.
-func credentialsRefIndexFunc(obj client.Object) []string {
-	profile, ok := obj.(*nextdnsv1alpha1.NextDNSProfile)
-	if !ok {
-		return nil
-	}
-	ns := profile.Spec.CredentialsRef.Namespace
-	if ns == "" {
-		ns = profile.Namespace
-	}
-	return []string{ns + "/" + profile.Spec.CredentialsRef.Name}
-}
-
 // ClientFactory is a function that creates a NextDNS client
 type ClientFactory func(apiKey string) (nextdns.ClientInterface, error)
 
@@ -96,7 +77,7 @@ type NextDNSProfileReconciler struct {
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnsallowlists,verbs=get;list;watch
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnsdenylists,verbs=get;list;watch
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnstldlists,verbs=get;list;watch
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
@@ -1811,47 +1792,6 @@ func (r *NextDNSProfileReconciler) findProfilesForTLDList(ctx context.Context, o
 	return requests
 }
 
-// findProfilesForSecret returns reconcile requests for profiles referencing the secret.
-// Uses a field index on credentialsRef for efficient lookups instead of listing all profiles.
-// Matches same-namespace references and granted cross-namespace references.
-// An ungranted cross-namespace profile is skipped: reconciling it on another
-// namespace's Secret events would reveal those events through its status and
-// metrics. The ReferenceGrant watch enqueues it once a grant allows it.
-func (r *NextDNSProfileReconciler) findProfilesForSecret(ctx context.Context, obj client.Object) []reconcile.Request {
-	secret, ok := obj.(*corev1.Secret)
-	if !ok {
-		return nil
-	}
-
-	// Use field index to efficiently find profiles referencing this secret
-	var profiles nextdnsv1alpha1.NextDNSProfileList
-	indexKey := secret.Namespace + "/" + secret.Name
-	if err := r.List(ctx, &profiles, client.MatchingFields{credentialsRefIndexField: indexKey}); err != nil {
-		log.FromContext(ctx).Error(err, "Failed to list profiles for secret watch")
-		return nil
-	}
-
-	var requests []reconcile.Request
-	for _, profile := range profiles.Items {
-		if profile.Namespace != secret.Namespace {
-			if err := r.checkCredentialsGrant(ctx, &profile, secret.Namespace, secret.Name); err != nil {
-				if !errors.Is(err, errCredentialsRefNotPermitted) {
-					log.FromContext(ctx).Error(err, "Failed to check the ReferenceGrant for secret watch",
-						"profile", profile.Namespace+"/"+profile.Name)
-				}
-				continue
-			}
-		}
-		requests = append(requests, reconcile.Request{
-			NamespacedName: types.NamespacedName{
-				Name:      profile.Name,
-				Namespace: profile.Namespace,
-			},
-		})
-	}
-	return requests
-}
-
 // findProfilesForConfigMap returns reconcile requests for profiles that
 // reference the given ConfigMap via owner references (output ConfigMap from configMapRef)
 func (r *NextDNSProfileReconciler) findProfilesForConfigMap(ctx context.Context, obj client.Object) []reconcile.Request {
@@ -1906,15 +1846,8 @@ func (r *NextDNSProfileReconciler) updateResourceMetrics(ctx context.Context) {
 
 // SetupWithManager sets up the controller with the Manager
 func (r *NextDNSProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	// Register field index for efficient secret reference lookups
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(),
-		&nextdnsv1alpha1.NextDNSProfile{},
-		credentialsRefIndexField,
-		credentialsRefIndexFunc,
-	); err != nil {
-		return fmt.Errorf("failed to create field index for credentialsRef: %w", err)
-	}
+	// Index profiles by a cross-namespace credentialsRef Secret namespace, for
+	// the ReferenceGrant watch
 	if err := mgr.GetFieldIndexer().IndexField(
 		context.Background(),
 		&nextdnsv1alpha1.NextDNSProfile{},
@@ -1937,10 +1870,6 @@ func (r *NextDNSProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&nextdnsv1alpha1.NextDNSTLDList{},
 			handler.EnqueueRequestsFromMapFunc(r.findProfilesForTLDList),
-		).
-		Watches(
-			&corev1.Secret{},
-			handler.EnqueueRequestsFromMapFunc(r.findProfilesForSecret),
 		).
 		Watches(
 			&corev1.ConfigMap{},

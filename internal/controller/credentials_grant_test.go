@@ -275,33 +275,6 @@ func TestReferenceGrantsAllow_PairsWithinOneGrant(t *testing.T) {
 	assert.True(t, referenceGrantsAllow([]gatewayv1.ReferenceGrant{second}, "app", "shared-creds"), "second entries ignored")
 }
 
-// The Secret watch must not enqueue an ungranted cross-namespace profile:
-// its sync-error metric would otherwise tick when another namespace's Secret
-// appears or changes.
-func TestFindProfilesForSecret_SkipsUngrantedCrossNamespace(t *testing.T) {
-	ungranted := crossNSProfile()
-	granted := crossNSProfile()
-	granted.Namespace = "granted"
-	local := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{Name: "local", Namespace: "platform"},
-		Spec:       nextdnsv1alpha1.NextDNSProfileSpec{CredentialsRef: nextdnsv1alpha1.SecretKeySelector{Name: "shared-creds"}},
-	}
-	c := fake.NewClientBuilder().WithScheme(newTestScheme()).
-		WithObjects(ungranted, granted, local, grant("platform", profilesFrom("granted"), toSecret("shared-creds"))).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
-		Build()
-	r := &NextDNSProfileReconciler{Client: c, Scheme: newTestScheme(), ReferenceGrantAvailable: true}
-
-	var got []types.NamespacedName
-	for _, req := range r.findProfilesForSecret(t.Context(), sharedCredsSecret()) {
-		got = append(got, req.NamespacedName)
-	}
-	assert.ElementsMatch(t, []types.NamespacedName{
-		{Name: "p", Namespace: "granted"},
-		{Name: "local", Namespace: "platform"},
-	}, got)
-}
-
 // A failed ReferenceGrant list is retried like a missing Secret, never
 // treated as a grant.
 func TestReconcile_ReferenceGrantListFailureRetries(t *testing.T) {

@@ -627,50 +627,6 @@ func TestFindProfilesForTLDList(t *testing.T) {
 	assert.Equal(t, "profile-1", requests[0].Name)
 }
 
-func TestFindProfilesForSecret(t *testing.T) {
-	scheme := newTestScheme()
-	ctx := context.Background()
-
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "nextdns-secret",
-			Namespace: "default",
-		},
-		Data: map[string][]byte{
-			"api-key": []byte("test-key"),
-		},
-	}
-
-	profile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "profile-1",
-			Namespace: "default",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Profile 1",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name: "nextdns-secret",
-			},
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(scheme).
-		WithObjects(secret, profile).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
-		Build()
-
-	reconciler := &NextDNSProfileReconciler{
-		Client: fakeClient,
-		Scheme: scheme,
-	}
-
-	requests := reconciler.findProfilesForSecret(ctx, secret)
-
-	assert.Equal(t, 1, len(requests))
-	assert.Equal(t, "profile-1", requests[0].Name)
-}
-
 func TestFindProfilesForWrongType(t *testing.T) {
 	scheme := newTestScheme()
 	ctx := context.Background()
@@ -694,7 +650,6 @@ func TestFindProfilesForWrongType(t *testing.T) {
 	assert.Nil(t, reconciler.findProfilesForAllowlist(ctx, wrongObj))
 	assert.Nil(t, reconciler.findProfilesForDenylist(ctx, wrongObj))
 	assert.Nil(t, reconciler.findProfilesForTLDList(ctx, wrongObj))
-	assert.Nil(t, reconciler.findProfilesForSecret(ctx, wrongObj))
 }
 
 func TestReconcile_ProfileNotFound(t *testing.T) {
@@ -910,95 +865,6 @@ func TestFindProfilesForTLDList_InvalidType(t *testing.T) {
 
 	requests := reconciler.findProfilesForTLDList(ctx, secret)
 	assert.Nil(t, requests)
-}
-
-func TestFindProfilesForSecret_InvalidType(t *testing.T) {
-	scheme := newTestScheme()
-	ctx := context.Background()
-
-	fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
-
-	reconciler := &NextDNSProfileReconciler{
-		Client: fakeClient,
-		Scheme: scheme,
-	}
-
-	// Pass a different object type
-	allowlist := &nextdnsv1alpha1.NextDNSAllowlist{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "test",
-			Namespace: "default",
-		},
-	}
-
-	requests := reconciler.findProfilesForSecret(ctx, allowlist)
-	assert.Nil(t, requests)
-}
-
-func TestFindProfilesForSecret_CrossNamespace(t *testing.T) {
-	scheme := newTestScheme()
-	ctx := context.Background()
-
-	// Profile in "app" namespace references secret in "platform" namespace,
-	// allowed by a ReferenceGrant there
-	profile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "cross-ns-profile",
-			Namespace: "app",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Cross NS Profile",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name:      "shared-creds",
-				Namespace: "platform",
-			},
-		},
-	}
-
-	// Profile in "platform" namespace with same-namespace ref (should also match)
-	localProfile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "local-profile",
-			Namespace: "platform",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Local Profile",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name: "shared-creds",
-			},
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(scheme).
-		WithObjects(profile, localProfile, grant("platform", profilesFrom("app"), toSecret("shared-creds"))).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
-		Build()
-
-	reconciler := &NextDNSProfileReconciler{
-		Client:                  fakeClient,
-		Scheme:                  scheme,
-		ReferenceGrantAvailable: true,
-	}
-
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "shared-creds",
-			Namespace: "platform",
-		},
-	}
-
-	requests := reconciler.findProfilesForSecret(ctx, secret)
-
-	// Should find both: cross-ns profile and local profile
-	assert.Equal(t, 2, len(requests))
-
-	names := make(map[string]string)
-	for _, req := range requests {
-		names[req.Name] = req.Namespace
-	}
-	assert.Equal(t, "app", names["cross-ns-profile"])
-	assert.Equal(t, "platform", names["local-profile"])
 }
 
 func TestFindProfilesForAllowlist_MultipleProfiles(t *testing.T) {
@@ -2814,7 +2680,6 @@ func TestReadFullProfile_LogDropInversion(t *testing.T) {
 			WithScheme(scheme).
 			WithObjects(profile, secret).
 			WithStatusSubresource(profile).
-			WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 			Build()
 
 		reconciler := &NextDNSProfileReconciler{
@@ -2883,7 +2748,6 @@ func TestReadFullProfile_LogDropInversion(t *testing.T) {
 			WithScheme(scheme).
 			WithObjects(profile, secret).
 			WithStatusSubresource(profile).
-			WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 			Build()
 
 		reconciler := &NextDNSProfileReconciler{
@@ -3537,88 +3401,6 @@ func TestSyncWithNextDNS_Rewrites(t *testing.T) {
 	require.Equal(t, 2, len(rewrites))
 }
 
-func TestFindProfilesForSecret_WithFieldIndex(t *testing.T) {
-	scheme := newTestScheme()
-	ctx := context.Background()
-
-	// Profile in "app" namespace references secret in "platform" namespace,
-	// allowed by a ReferenceGrant there
-	crossNsProfile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "cross-ns-profile",
-			Namespace: "app",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Cross NS Profile",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name:      "shared-creds",
-				Namespace: "platform",
-			},
-		},
-	}
-
-	// Profile in "platform" namespace with same-namespace ref
-	localProfile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "local-profile",
-			Namespace: "platform",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Local Profile",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name: "shared-creds",
-			},
-		},
-	}
-
-	// Profile referencing a different secret (should NOT match)
-	unrelatedProfile := &nextdnsv1alpha1.NextDNSProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "unrelated-profile",
-			Namespace: "platform",
-		},
-		Spec: nextdnsv1alpha1.NextDNSProfileSpec{
-			Name: "Unrelated Profile",
-			CredentialsRef: nextdnsv1alpha1.SecretKeySelector{
-				Name: "other-creds",
-			},
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(scheme).
-		WithObjects(crossNsProfile, localProfile, unrelatedProfile, grant("platform", profilesFrom("app"), toSecret("shared-creds"))).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
-		Build()
-
-	reconciler := &NextDNSProfileReconciler{
-		Client:                  fakeClient,
-		Scheme:                  scheme,
-		ReferenceGrantAvailable: true,
-	}
-
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "shared-creds",
-			Namespace: "platform",
-		},
-	}
-
-	requests := reconciler.findProfilesForSecret(ctx, secret)
-
-	// Should find cross-ns and local, but NOT unrelated
-	assert.Equal(t, 2, len(requests))
-
-	names := make(map[string]string)
-	for _, req := range requests {
-		names[req.Name] = req.Namespace
-	}
-	assert.Equal(t, "app", names["cross-ns-profile"])
-	assert.Equal(t, "platform", names["local-profile"])
-	_, hasUnrelated := names["unrelated-profile"]
-	assert.False(t, hasUnrelated)
-}
-
 func TestReconcile_ObserveMode_SkipsUpdateWhenUnchanged(t *testing.T) {
 	scheme := newTestScheme()
 	ctx := context.Background()
@@ -3667,7 +3449,6 @@ func TestReconcile_ObserveMode_SkipsUpdateWhenUnchanged(t *testing.T) {
 		WithScheme(scheme).
 		WithObjects(profile, secret).
 		WithStatusSubresource(profile).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 		Build()
 
 	reconciler := &NextDNSProfileReconciler{
@@ -3751,7 +3532,6 @@ func TestReconcile_ManagedMode_SkipsUpdateWhenUnchanged(t *testing.T) {
 		WithScheme(scheme).
 		WithObjects(profile, secret).
 		WithStatusSubresource(profile).
-		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 		Build()
 
 	reconciler := &NextDNSProfileReconciler{

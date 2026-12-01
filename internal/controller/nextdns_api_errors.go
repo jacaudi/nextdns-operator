@@ -39,8 +39,8 @@ func terminalAPIError(err error, profileID string) (reason, message string, ok b
 }
 
 // terminalRequeue is when to retry after a terminal error: the drift-sync
-// interval, or terminalAPIErrorRequeue when periodic sync is off. A Secret or
-// spec change reconciles sooner.
+// interval, or terminalAPIErrorRequeue when periodic sync is off. A spec change
+// reconciles sooner; the retry reads the credentials Secret again.
 func terminalRequeue(syncPeriod time.Duration) time.Duration {
 	return cmp.Or(CalculateSyncInterval(syncPeriod), terminalAPIErrorRequeue)
 }

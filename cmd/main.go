@@ -121,15 +121,7 @@ func main() {
 
 	setupLog.Info("drift detection configuration", "syncPeriod", syncDuration)
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme: scheme,
-		Metrics: metricsserver.Options{
-			BindAddress: metricsAddr,
-		},
-		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "nextdns-operator.nextdns.io",
-	})
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), managerOptions(metricsAddr, probeAddr, enableLeaderElection))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
@@ -321,4 +313,19 @@ func discoverOptionalAPIs(cfg *rest.Config) (gatewayAPIAvailable, referenceGrant
 			"install the ReferenceGrant CRD (Gateway API v1.5+) and restart to allow them", "group", gatewayGroupVersion)
 	}
 	return gatewayAPIAvailable, referenceGrantAvailable
+}
+
+// managerOptions are the manager's options. The client never caches Secrets
+// (controller.ManagerClientOptions): the ClusterRole grants only get on them.
+func managerOptions(metricsAddr, probeAddr string, leaderElection bool) ctrl.Options {
+	return ctrl.Options{
+		Scheme: scheme,
+		Client: controller.ManagerClientOptions(),
+		Metrics: metricsserver.Options{
+			BindAddress: metricsAddr,
+		},
+		HealthProbeBindAddress: probeAddr,
+		LeaderElection:         leaderElection,
+		LeaderElectionID:       "nextdns-operator.nextdns.io",
+	}
 }

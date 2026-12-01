@@ -35,6 +35,13 @@ func startEnvtest(t *testing.T) client.Client {
 // is not set.
 func startEnvtestConfig(t *testing.T, extraCRDPaths ...string) *rest.Config {
 	t.Helper()
+	return startEnvtestEnv(t, extraCRDPaths...).Config
+}
+
+// startEnvtestEnv is startEnvtestConfig returning the environment, for tests
+// that add users.
+func startEnvtestEnv(t *testing.T, extraCRDPaths ...string) *envtest.Environment {
+	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Fatal("KUBEBUILDER_ASSETS is unset or empty: envtest assets are required; run `task test`, and if it was set by `setup-envtest use`, check that command did not fail")
 	}
@@ -43,14 +50,14 @@ func startEnvtestConfig(t *testing.T, extraCRDPaths ...string) *rest.Config {
 		CRDDirectoryPaths:     append([]string{filepath.Join("..", "..", "config", "crd", "bases")}, extraCRDPaths...),
 		ErrorIfCRDPathMissing: true,
 	}
-	cfg, err := env.Start()
+	_, err := env.Start()
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if err := env.Stop(); err != nil {
 			t.Errorf("stop envtest: %v", err)
 		}
 	})
-	return cfg
+	return env
 }
 
 // TestEnvtest_FinalizerKeepsExplicitEmptyLists pins the D5 trap: a typed
