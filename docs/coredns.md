@@ -152,12 +152,23 @@ service:
     metallb.universe.tf/address-pool: dns-pool  # example: MetalLB annotation
 ```
 
-**Name override**: By default, the service is named after the NextDNSCoreDNS resource. Use `nameOverride` to set a custom name:
+**Name override**: By default the Service, like the ConfigMap, workload and PodDisruptionBudget, is named `<name>-<profileID>-coredns`, after the NextDNSCoreDNS resource and the profile's NextDNS ID. Use `nameOverride` to set a fixed name:
 
 ```yaml
 service:
   nameOverride: my-dns-service
 ```
+
+Set `nameOverride` when clients point at the Service by name or IP. It keeps the same Service, name and ClusterIP (or LoadBalancer IP) when the profile ID changes.
+
+**When the profile ID changes** (the referenced profile is recreated in NextDNS, or `profileRef` points at another profile), the operator creates a new ConfigMap, workload and PodDisruptionBudget named after the new ID. It deletes the old ones only after the new workload has all its pods available. The Service selects this resource's pods of either ID, and only Ready pods receive traffic, so DNS keeps answering during the switch. The operator deletes only objects whose labels name an earlier ID of this resource **and** that this NextDNSCoreDNS owns.
+
+| Service setup | Effect of a profile ID change |
+|---|---|
+| `nameOverride` set | Same Service, name and IP; no client change |
+| No `nameOverride`, `ClusterIP` | A new Service with a **new name and ClusterIP**; the old Service is deleted once the new pods are available, and clients using the old name or IP stop resolving. `status.dnsIP` shows the new IP |
+| No `nameOverride`, `LoadBalancer` with `loadBalancerIP` | The new Service usually waits for the IP until the old Service is deleted: a gap as long as your load balancer takes to move the IP |
+| Gateway (`spec.gateway`) | Routes follow the new Service at once; no gap |
 
 For Gateway API-based exposure (alternative to LoadBalancer), see [gateway.md](gateway.md).
 

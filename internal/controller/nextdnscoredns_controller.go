@@ -414,10 +414,19 @@ func (r *NextDNSCoreDNSReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		r.setCondition(coreDNS, ConditionTypeUDPRouteReady, metav1.ConditionTrue, "UDPRouteReconciled", "UDPRoute reconciled successfully")
 	}
 
+	// The new set exists; remove what an earlier profile ID left behind.
+	cleanupErr := r.removeStaleProfileResources(ctx, coreDNS, profile)
+	if cleanupErr != nil {
+		logger.Error(cleanupErr, "Failed to remove resources of an earlier profile ID")
+	}
+
 	// Update status with current state
 	if err := r.updateStatus(ctx, coreDNS, profile); err != nil {
 		logger.Error(err, "Failed to update status")
 		return ctrl.Result{}, err
+	}
+	if cleanupErr != nil {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 
 	logger.Info("Successfully reconciled NextDNSCoreDNS",
@@ -1169,7 +1178,7 @@ func (r *NextDNSCoreDNSReconciler) reconcileService(ctx context.Context, coreDNS
 
 		service.Spec = corev1.ServiceSpec{
 			Type:     serviceType,
-			Selector: labels,
+			Selector: serviceSelector(labels),
 			Ports: []corev1.ServicePort{
 				{
 					Name:       "dns",
@@ -1221,7 +1230,7 @@ func (r *NextDNSCoreDNSReconciler) buildLabels(coreDNS *nextdnsv1alpha1.NextDNSC
 		"app.kubernetes.io/instance":   coreDNS.Name,
 		"app.kubernetes.io/component":  "dns",
 		"app.kubernetes.io/managed-by": "nextdns-operator",
-		"nextdns.io/profile-id":        profile.Status.ProfileID,
+		profileIDLabel:                 profile.Status.ProfileID,
 	}
 }
 
