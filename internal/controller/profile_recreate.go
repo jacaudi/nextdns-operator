@@ -55,12 +55,16 @@ func (r *NextDNSProfileReconciler) confirmProfileGone(ctx context.Context, apiKe
 }
 
 // resetForRecreation clears what belongs to the deleted profile and records
-// the replacement, so the next reconcile takes the create path. Nothing is
-// created here: if the status write fails, nothing has changed.
+// the replacement. The status write enqueues the next reconcile, which takes
+// the create path; no extra requeue, which could run that create twice. Nothing
+// is created here: if the status write fails, nothing has changed.
 func (r *NextDNSProfileReconciler) resetForRecreation(ctx context.Context, profile *nextdnsv1alpha1.NextDNSProfile) error {
 	old := profile.Status.ProfileID
 	message := fmt.Sprintf("NextDNS profile %s was deleted outside the operator; the operator is creating a replacement. "+
 		"Devices and DoH/DoT URLs that use %s must move to the new status.profileID", old, old)
+	// The condition stays True after the replacement exists, so it is worded in the past.
+	record := fmt.Sprintf("Replaced NextDNS profile %s, which was deleted outside the operator. "+
+		"Devices and DoH/DoT URLs that use %s must move to status.profileID", old, old)
 
 	// appliedTLDs is bound to the old ID by its digest; the new profile starts empty.
 	profile.Status.ProfileID = ""
@@ -69,7 +73,7 @@ func (r *NextDNSProfileReconciler) resetForRecreation(ctx context.Context, profi
 	profile.Status.AppliedTLDs = nil
 	profile.Status.AppliedTLDsDigest = ""
 	profile.Status.LastSyncTime = nil
-	r.setCondition(profile, ConditionTypeProfileRecreated, metav1.ConditionTrue, "DeletedInNextDNS", message)
+	r.setCondition(profile, ConditionTypeProfileRecreated, metav1.ConditionTrue, "DeletedInNextDNS", record)
 	r.setCondition(profile, ConditionTypeSynced, metav1.ConditionFalse, reasonProfileRecreating, message)
 	r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reasonProfileRecreating, message)
 	if err := r.Status().Update(ctx, profile); err != nil {

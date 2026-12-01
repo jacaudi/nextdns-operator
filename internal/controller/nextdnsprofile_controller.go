@@ -220,10 +220,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		if mayRecreate(profile, err) {
 			gone, confirmErr := r.confirmProfileGone(ctx, apiKey, profile.Status.ProfileID)
 			if gone {
-				if err := r.resetForRecreation(ctx, profile); err != nil {
-					return ctrl.Result{}, err
-				}
-				return ctrl.Result{RequeueAfter: time.Second}, nil
+				return ctrl.Result{}, r.resetForRecreation(ctx, profile)
 			}
 			if confirmErr != nil {
 				err = confirmErr // the profile's state is unknown: report and retry that
@@ -1871,6 +1868,10 @@ func (r *NextDNSProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		crossNamespaceCredentialsIndexFunc,
 	); err != nil {
 		return fmt.Errorf("failed to create field index for cross-namespace credentialsRef: %w", err)
+	}
+
+	if r.Recorder == nil {
+		r.Recorder = mgr.GetEventRecorder("nextdns-operator")
 	}
 
 	b := ctrl.NewControllerManagedBy(mgr).
