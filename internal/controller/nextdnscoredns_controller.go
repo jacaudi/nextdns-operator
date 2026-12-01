@@ -814,7 +814,7 @@ func (r *NextDNSCoreDNSReconciler) reconcileWorkload(ctx context.Context, coreDN
 func (r *NextDNSCoreDNSReconciler) reconcilePDB(ctx context.Context, coreDNS *nextdnsv1alpha1.NextDNSCoreDNS, profile *nextdnsv1alpha1.NextDNSProfile) error {
 	logger := log.FromContext(ctx)
 	resourceName := r.getResourceName(coreDNS, profile)
-	pdbName := resourceName + "-pdb"
+	pdbName := pdbNameFor(resourceName)
 
 	// Determine if PDB should exist
 	shouldExist := coreDNS.Spec.Deployment != nil &&
@@ -879,6 +879,9 @@ func (r *NextDNSCoreDNSReconciler) reconcilePDB(ctx context.Context, coreDNS *ne
 
 	return nil
 }
+
+// pdbNameFor is the PodDisruptionBudget name for a workload name.
+func pdbNameFor(resourceName string) string { return resourceName + "-pdb" }
 
 // cleanupDeployment removes any existing Deployment when switching to DaemonSet mode
 func (r *NextDNSCoreDNSReconciler) cleanupDeployment(ctx context.Context, coreDNS *nextdnsv1alpha1.NextDNSCoreDNS, profile *nextdnsv1alpha1.NextDNSProfile) error {
