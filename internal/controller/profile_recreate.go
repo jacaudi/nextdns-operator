@@ -1,0 +1,82 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+
+	sdknextdns "github.com/jacaudi/nextdns"
+
+	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
+)
+
+// ConditionTypeProfileRecreated is True once the operator has replaced a
+// profile it created that was deleted outside the operator.
+const ConditionTypeProfileRecreated = "ProfileRecreated"
+
+const reasonProfileRecreating = "ProfileRecreating"
+
+// mayRecreate reports whether syncErr allows replacing the profile: NextDNS
+// answered 404, the operator created the profile (no spec.profileID, the
+// same ownership rule handleDeletion uses), and it synced successfully at
+// least once. The last guard stops a loop: a replacement that 404s before
+// its first good sync is not replaced again.
+func mayRecreate(profile *nextdnsv1alpha1.NextDNSProfile, syncErr error) bool {
+	return errors.Is(syncErr, sdknextdns.ErrNotFound) &&
+		profile.Spec.ProfileID == "" &&
+		profile.Status.ProfileID != "" &&
+		profile.Status.LastSyncTime != nil
+}
+
+// confirmProfileGone reads the profile once more, so a stray 404 cannot mint
+// a new profile. It is gone only when the read is a 404 too; any other
+// failure is returned, as the error to report instead of the sync's.
+func (r *NextDNSProfileReconciler) confirmProfileGone(ctx context.Context, apiKey, profileID string) (bool, error) {
+	factory := r.ClientFactory
+	if factory == nil {
+		factory = DefaultClientFactory
+	}
+	ndClient, err := factory(apiKey)
+	if err != nil {
+		return false, fmt.Errorf("failed to create NextDNS client: %w", err)
+	}
+	_, err = ndClient.GetProfile(ctx, profileID)
+	switch {
+	case errors.Is(err, sdknextdns.ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("confirm NextDNS profile %s is gone: %w", profileID, err)
+	}
+	return false, nil
+}
+
+// resetForRecreation clears what belongs to the deleted profile and records
+// the replacement, so the next reconcile takes the create path. Nothing is
+// created here: if the status write fails, nothing has changed.
+func (r *NextDNSProfileReconciler) resetForRecreation(ctx context.Context, profile *nextdnsv1alpha1.NextDNSProfile) error {
+	old := profile.Status.ProfileID
+	message := fmt.Sprintf("NextDNS profile %s was deleted outside the operator; the operator is creating a replacement. "+
+		"Devices and DoH/DoT URLs that use %s must move to the new status.profileID", old, old)
+
+	// appliedTLDs is bound to the old ID by its digest; the new profile starts empty.
+	profile.Status.ProfileID = ""
+	profile.Status.Fingerprint = ""
+	profile.Status.Setup = nil
+	profile.Status.AppliedTLDs = nil
+	profile.Status.AppliedTLDsDigest = ""
+	profile.Status.LastSyncTime = nil
+	r.setCondition(profile, ConditionTypeProfileRecreated, metav1.ConditionTrue, "DeletedInNextDNS", message)
+	r.setCondition(profile, ConditionTypeSynced, metav1.ConditionFalse, reasonProfileRecreating, message)
+	r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reasonProfileRecreating, message)
+	if err := r.Status().Update(ctx, profile); err != nil {
+		return fmt.Errorf("reset status to recreate profile %s: %w", old, err)
+	}
+
+	log.FromContext(ctx).Info("NextDNS profile was deleted outside the operator; creating a replacement", "oldProfileID", old)
+	r.Recorder.Eventf(profile, nil, corev1.EventTypeWarning, "ProfileRecreated", "Recreate", "%s", message)
+	return nil
+}

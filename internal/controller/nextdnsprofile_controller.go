@@ -26,6 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
+	"k8s.io/client-go/tools/events"
+
 	sdknextdns "github.com/jacaudi/nextdns"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
@@ -63,6 +65,7 @@ type NextDNSProfileReconciler struct {
 	client.Client
 	Scheme        *runtime.Scheme
 	ClientFactory ClientFactory
+	Recorder      events.EventRecorder
 	SyncPeriod    time.Duration
 	// ReferenceGrantAvailable reports whether the API server serves
 	// gateway.networking.k8s.io/v1 ReferenceGrant, detected at startup.
@@ -82,6 +85,7 @@ type NextDNSProfileReconciler struct {
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop
 func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) { //nolint:gocyclo // reconcile loop is a linear sequence of phases
@@ -213,6 +217,18 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Sync with NextDNS API
 	if err := r.syncWithNextDNS(ctx, profile, apiKey, resolvedLists); err != nil {
 		logger.Error(err, "Failed to sync with NextDNS")
+		if mayRecreate(profile, err) {
+			gone, confirmErr := r.confirmProfileGone(ctx, apiKey, profile.Status.ProfileID)
+			if gone {
+				if err := r.resetForRecreation(ctx, profile); err != nil {
+					return ctrl.Result{}, err
+				}
+				return ctrl.Result{RequeueAfter: time.Second}, nil
+			}
+			if confirmErr != nil {
+				err = confirmErr // the profile's state is unknown: report and retry that
+			}
+		}
 		reason, message, terminal := terminalAPIError(err, cmp.Or(profile.Status.ProfileID, profile.Spec.ProfileID))
 		requeue := 60 * time.Second
 		if terminal {

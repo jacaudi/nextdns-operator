@@ -1,0 +1,220 @@
+package controller
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
+
+	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
+)
+
+// goneID is the NextDNS profile that was deleted in the dashboard.
+const goneID = "gone99"
+
+// goneAPI answers like NextDNS after the dashboard deleted goneID: every
+// request about it is a 404. Anything else goes to the recording fake, whose
+// POST /profiles creates fakeProfileID. getGone overrides the answer to
+// GET /profiles/goneID, the operator's confirming read.
+func goneAPI(t *testing.T, getGone http.Handler) (*fakeNextDNS, http.Handler) {
+	t.Helper()
+	api, _ := newFakeNextDNS(t, `[]`, "")
+	return api, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/profiles/"+goneID) {
+			api.ServeHTTP(w, r)
+			return
+		}
+		if getGone != nil && r.Method == http.MethodGet && r.URL.Path == "/profiles/"+goneID {
+			getGone.ServeHTTP(w, r)
+			return
+		}
+		answering(answerNotFound).ServeHTTP(w, r)
+	})
+}
+
+// syncedProfile is a managed profile that synced goneID successfully before.
+func syncedProfile(name string, spec nextdnsv1alpha1.NextDNSProfileSpec) *nextdnsv1alpha1.NextDNSProfile {
+	p := managedProfile(name, spec, goneID)
+	p.Status.Fingerprint = "fp-" + goneID
+	p.Status.LastSyncTime = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+	p.Status.Setup = &nextdnsv1alpha1.ProfileSetup{}
+	return p
+}
+
+func newRecreateRig(t *testing.T, p *nextdnsv1alpha1.NextDNSProfile, h http.Handler) (*apiErrorRig, *events.FakeRecorder) {
+	t.Helper()
+	rig := newAPIErrorRig(t, p, "test-api-key", h)
+	rec := events.NewFakeRecorder(10)
+	rig.r.Recorder = rec
+	return rig, rec
+}
+
+func (rig *apiErrorRig) profile(t *testing.T) *nextdnsv1alpha1.NextDNSProfile {
+	t.Helper()
+	p := &nextdnsv1alpha1.NextDNSProfile{}
+	require.NoError(t, rig.k8s.Get(t.Context(), rig.key, p))
+	return p
+}
+
+func drain(rec *events.FakeRecorder) []string {
+	var out []string
+	for {
+		select {
+		case e := <-rec.Events:
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+func posts(api *fakeNextDNS) int {
+	n := 0
+	for _, r := range api.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/profiles" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRecreate_CreatedProfileDeletedInNextDNS(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	spec := nextdnsv1alpha1.NextDNSProfileSpec{ConfigMapRef: &nextdnsv1alpha1.ConfigMapRef{Enabled: true}}
+	rig, rec := newRecreateRig(t, syncedProfile("recreate", spec), h)
+
+	res := rig.reconcile(t)
+
+	assert.Equal(t, time.Second, res.RequeueAfter)
+	p := rig.profile(t)
+	assert.Empty(t, p.Status.ProfileID)
+	assert.Empty(t, p.Status.Fingerprint)
+	assert.Nil(t, p.Status.LastSyncTime)
+	assert.Nil(t, p.Status.Setup)
+	recreated := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeProfileRecreated)
+	require.NotNil(t, recreated)
+	assert.Equal(t, metav1.ConditionTrue, recreated.Status)
+	assert.Equal(t, "DeletedInNextDNS", recreated.Reason)
+	assert.Contains(t, recreated.Message, goneID)
+	ready := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeReady)
+	require.NotNil(t, ready)
+	assert.Equal(t, "ProfileRecreating", ready.Reason)
+	evs := drain(rec)
+	require.Len(t, evs, 1)
+	assert.True(t, strings.HasPrefix(evs[0], "Warning ProfileRecreated "), evs[0])
+	assert.Contains(t, evs[0], goneID)
+	assert.Zero(t, posts(api), "no create in the reconcile that resets the status")
+
+	rig.reconcile(t)
+
+	p = rig.profile(t)
+	assert.Equal(t, fakeProfileID, p.Status.ProfileID)
+	assert.Equal(t, "Synced", rig.condition(t, ConditionTypeReady).Reason)
+	assert.Equal(t, 1, posts(api))
+	cm := &corev1.ConfigMap{}
+	require.NoError(t, rig.k8s.Get(t.Context(), types.NamespacedName{Name: "recreate-nextdns", Namespace: "default"}, cm))
+	assert.Equal(t, fakeProfileID, cm.Data["NEXTDNS_PROFILE_ID"])
+	assert.Equal(t, metav1.ConditionTrue, rig.condition(t, ConditionTypeProfileRecreated).Status, "the condition records the replacement")
+}
+
+// assertNotRecreated checks the #191 handling ran instead: status keeps the
+// ID, no Event, no ProfileRecreated condition.
+func assertNotRecreated(t *testing.T, rig *apiErrorRig, rec *events.FakeRecorder, api *fakeNextDNS, wantReason string) {
+	t.Helper()
+	p := rig.profile(t)
+	assert.Equal(t, goneID, p.Status.ProfileID)
+	assert.Nil(t, apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeProfileRecreated))
+	assert.Equal(t, wantReason, rig.condition(t, ConditionTypeReady).Reason)
+	assert.Empty(t, drain(rec))
+	assert.Zero(t, posts(api))
+}
+
+func TestRecreate_AdoptedProfileStaysNotFound(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	rig, rec := newRecreateRig(t, syncedProfile("adopted", nextdnsv1alpha1.NextDNSProfileSpec{ProfileID: goneID}), h)
+
+	res := rig.reconcile(t)
+
+	assertSlowRequeue(t, res)
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+}
+
+func TestRecreate_NeverSyncedProfileIsNotRecreated(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	p := syncedProfile("never-synced", nextdnsv1alpha1.NextDNSProfileSpec{})
+	p.Status.LastSyncTime = nil
+	rig, rec := newRecreateRig(t, p, h)
+
+	res := rig.reconcile(t)
+
+	assertSlowRequeue(t, res)
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+}
+
+func TestRecreate_ConfirmingReadFindsTheProfile(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"id":"` + goneID + `","name":"Test","fingerprint":"fp"}}`))
+	})
+	api, h := goneAPI(t, ok)
+	rig, rec := newRecreateRig(t, syncedProfile("still-there", nextdnsv1alpha1.NextDNSProfileSpec{}), h)
+
+	rig.reconcile(t)
+
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+}
+
+// TestRecreate_ConfirmingReadFails: an unknown answer is not a confirmation;
+// it is retried soon like any transient error.
+func TestRecreate_ConfirmingReadFails(t *testing.T) {
+	api, h := goneAPI(t, answering(answerUnavailable))
+	rig, rec := newRecreateRig(t, syncedProfile("unsure", nextdnsv1alpha1.NextDNSProfileSpec{}), h)
+
+	res := rig.reconcile(t)
+
+	assert.Equal(t, 60*time.Second, res.RequeueAfter)
+	assertNotRecreated(t, rig, rec, api, "SyncFailed")
+}
+
+func TestRecreate_ObserveModeUntouched(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	p := syncedProfile("observe", nextdnsv1alpha1.NextDNSProfileSpec{ProfileID: goneID})
+	p.Spec.Mode = nextdnsv1alpha1.ProfileModeObserve
+	rig, rec := newRecreateRig(t, p, h)
+
+	rig.reconcile(t)
+
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+}
+
+// TestRecreate_NoLoop: a replacement that 404s before its first good sync is
+// not replaced again.
+func TestRecreate_NoLoop(t *testing.T) {
+	api, _ := newFakeNextDNS(t, `[]`, "")
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/profiles" {
+			api.ServeHTTP(w, r)
+			return
+		}
+		answering(answerNotFound).ServeHTTP(w, r) // the old one and the new one
+	})
+	rig, rec := newRecreateRig(t, syncedProfile("no-loop", nextdnsv1alpha1.NextDNSProfileSpec{}), h)
+
+	rig.reconcile(t) // reset
+	rig.reconcile(t) // create, then 404
+	res := rig.reconcile(t)
+
+	assert.Equal(t, 1, posts(api), "exactly one replacement")
+	assert.Equal(t, fakeProfileID, rig.profile(t).Status.ProfileID)
+	assert.Equal(t, "ProfileNotFound", rig.condition(t, ConditionTypeReady).Reason)
+	assertSlowRequeue(t, res)
+	assert.Len(t, drain(rec), 1)
+}
