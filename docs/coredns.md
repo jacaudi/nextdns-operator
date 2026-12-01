@@ -161,7 +161,11 @@ service:
 
 Set `nameOverride` when clients point at the Service by name or IP. It keeps the same Service, name and ClusterIP (or LoadBalancer IP) when the profile ID changes.
 
-**When the profile ID changes** (the referenced profile is recreated in NextDNS, or `profileRef` points at another profile), the operator creates a new ConfigMap, workload and PodDisruptionBudget named after the new ID. It deletes the old ones only after the new workload has all its pods available. The Service selects this resource's pods of either ID, and only Ready pods receive traffic, so DNS keeps answering during the switch. The operator deletes only objects whose labels name an earlier ID of this resource **and** that this NextDNSCoreDNS owns.
+**When the profile ID changes** (the referenced profile is recreated in NextDNS, or `profileRef` points at another profile), the operator creates a new ConfigMap, workload and PodDisruptionBudget named after the new ID. It deletes the old ones only after every pod of the new workload is available; until then the `ProfileSwitchPending` condition is True and names the old ID. The operator deletes only objects whose labels name an earlier ID of this resource **and** that this NextDNSCoreDNS owns.
+
+The current Service selects this resource's pods of either ID, and only Ready pods receive traffic. Through a `nameOverride` Service or a Gateway, DNS keeps answering during the switch. Until the old pods are deleted, some answers come from the old profile's filtering (in the recreation case, from a profile NextDNS no longer has).
+
+The new pods may never become available while the old ones run: with `spec.multus.ips` both sets ask for the same addresses, and required pod anti-affinity or a tight ResourceQuota can also block them. `ProfileSwitchPending` then stays True and the old set keeps serving. Delete the old Deployment or DaemonSet by hand (`kubectl delete deployment <name>-<oldID>-coredns`); the operator removes the rest once the new pods are available.
 
 | Service setup | Effect of a profile ID change |
 |---|---|

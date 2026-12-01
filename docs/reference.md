@@ -16,6 +16,10 @@ TLD entries that an earlier release applied through `/security/tlds`, and that a
 
 The operator honours `status.appliedTLDs` only when `status.appliedTLDsDigest` matches: an HMAC-SHA256 over the profile ID and the IDs, keyed with the profile's API key. A status edit or an API-key rotation makes the operator ignore the record once and write a fresh one on the next sync. TLDs removed from every TLD list in that same window stay on the remote denylist; remove them by hand in the dashboard. The digest proves the operator wrote the record for this profile and key, not that it is the latest one: restoring an older record the operator wrote can make it remove a TLD it applied earlier. A record without a valid digest is cleared from the status.
 
+### CoreDNS resources left by an earlier profile ID
+
+Earlier releases left the ConfigMap, workload, PodDisruptionBudget and Service of a previous profile ID running after the ID changed. The first reconcile after upgrading deletes those that the NextDNSCoreDNS owns, once its current workload is available. Clients that still use the old Service name or ClusterIP stop resolving; point them at the current Service (`status.dnsIP`), or set `spec.service.nameOverride` for a name and IP that survive later ID changes.
+
 ---
 
 ## Status is operator-only
@@ -407,3 +411,4 @@ Each `ConsolidateRule` (used in `corefile.errors.consolidate`) has:
 | **GatewayReady** | Gateway is programmed by external controller | Gateway not programmed, Gateway API CRDs missing or older than v1.6, or no class name configured |
 | **TCPRouteReady** | TCPRoute reconciled successfully | TCPRoute creation/update failed |
 | **UDPRouteReady** | UDPRoute reconciled successfully | UDPRoute creation/update failed |
+| **ProfileSwitchPending** | Resources of an earlier profile ID wait for every pod of the new workload to be available; the message names the old ID | Not used: the condition is removed once the old resources are gone |

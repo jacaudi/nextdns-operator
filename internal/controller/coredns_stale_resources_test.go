@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,12 +10,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
 )
@@ -62,6 +65,11 @@ func pdbSpec() nextdnsv1alpha1.NextDNSCoreDNSSpec {
 // workload available, then switches the profile to staleNewID.
 func newStaleRig(t *testing.T, cd *nextdnsv1alpha1.NextDNSCoreDNS, extra ...client.Object) *staleRig {
 	t.Helper()
+	return newStaleRigWith(t, interceptor.Funcs{}, cd, extra...)
+}
+
+func newStaleRigWith(t *testing.T, funcs interceptor.Funcs, cd *nextdnsv1alpha1.NextDNSCoreDNS, extra ...client.Object) *staleRig {
+	t.Helper()
 	scheme := newCoreDNSTestScheme()
 	require.NoError(t, policyv1.AddToScheme(scheme))
 	profile := readyProfile(staleOldID)
@@ -69,6 +77,7 @@ func newStaleRig(t *testing.T, cd *nextdnsv1alpha1.NextDNSCoreDNS, extra ...clie
 		WithScheme(scheme).
 		WithObjects(append([]client.Object{profile, cd}, extra...)...).
 		WithStatusSubresource(profile, cd, &appsv1.Deployment{}, &appsv1.DaemonSet{}).
+		WithInterceptorFuncs(funcs).
 		Build()
 	rig := &staleRig{
 		c:       c,
@@ -233,4 +242,115 @@ func TestCoreDNS_ServiceSelectorOmitsProfileID(t *testing.T) {
 	d := &appsv1.Deployment{}
 	require.True(t, rig.exists(t, d, rig.name(staleNewID)))
 	assert.Equal(t, staleNewID, d.Spec.Selector.MatchLabels["nextdns.io/profile-id"])
+}
+
+// TestCoreDNS_StaleCacheNeverDeletesCurrentService: the cached client can
+// still show the current (nameOverride) Service with the old ID label right
+// after reconcileService relabelled it. The object the controller reconciles
+// under its current name is never stale, whatever the read says.
+func TestCoreDNS_StaleCacheNeverDeletesCurrentService(t *testing.T) {
+	staleList := interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+		if svcs, ok := list.(*corev1.ServiceList); ok {
+			// Read everything, then show it as the cache could: the old label.
+			if err := c.List(ctx, svcs); err != nil {
+				return err
+			}
+			for i := range svcs.Items {
+				svcs.Items[i].Labels[profileIDLabel] = staleOldID
+			}
+			return nil
+		}
+		return c.List(ctx, list, opts...)
+	}}
+	spec := nextdnsv1alpha1.NextDNSCoreDNSSpec{Service: &nextdnsv1alpha1.CoreDNSServiceConfig{NameOverride: "dns"}}
+	rig := newStaleRigWith(t, staleList, staleCoreDNS("cd", spec))
+	rig.reconcile(t)
+	rig.markAvailable(t, staleNewID)
+
+	rig.reconcile(t)
+
+	assert.True(t, rig.exists(t, &corev1.Service{}, "dns"), "the current Service must survive a stale read")
+	assert.False(t, rig.exists(t, &appsv1.Deployment{}, rig.name(staleOldID)))
+}
+
+// TestCoreDNS_WorkloadGate pins every half of "rolled out and available".
+func TestCoreDNS_WorkloadGate(t *testing.T) {
+	three := int32(3)
+	dep := func(gen, observed int64, available int32) *appsv1.Deployment {
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Generation: gen},
+			Spec:       appsv1.DeploymentSpec{Replicas: &three},
+			Status:     appsv1.DeploymentStatus{ObservedGeneration: observed, AvailableReplicas: available},
+		}
+	}
+	ds := func(gen, observed int64, desired, available int32) *appsv1.DaemonSet {
+		return &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{Generation: gen},
+			Status:     appsv1.DaemonSetStatus{ObservedGeneration: observed, DesiredNumberScheduled: desired, NumberAvailable: available},
+		}
+	}
+	assert.True(t, deploymentAvailable(dep(2, 2, 3)), "rolled out, all available")
+	assert.False(t, deploymentAvailable(dep(2, 2, 2)), "current generation, too few available")
+	assert.False(t, deploymentAvailable(dep(2, 1, 3)), "all available, spec not yet observed")
+	assert.True(t, daemonSetAvailable(ds(1, 1, 2, 2)), "rolled out, all available")
+	assert.False(t, daemonSetAvailable(ds(1, 1, 2, 1)), "too few available")
+	assert.False(t, daemonSetAvailable(ds(2, 1, 2, 2)), "spec not yet observed")
+	assert.False(t, daemonSetAvailable(ds(1, 0, 0, 0)), "never observed: 0 of 0 is not a rollout")
+}
+
+func mustCoreDNS(t *testing.T, rig *staleRig) *nextdnsv1alpha1.NextDNSCoreDNS {
+	t.Helper()
+	cd := &nextdnsv1alpha1.NextDNSCoreDNS{}
+	require.NoError(t, rig.c.Get(t.Context(), rig.coreDNS, cd))
+	return cd
+}
+
+// TestCoreDNS_WorkloadNotInCacheYetIsNotAnError: right after the new workload
+// is created the cached client may not have it; that is "not available yet".
+func TestCoreDNS_WorkloadNotInCacheYetIsNotAnError(t *testing.T) {
+	rig := newStaleRig(t, staleCoreDNS("cd", nextdnsv1alpha1.NextDNSCoreDNSSpec{}))
+
+	ok, err := rig.r.workloadAvailable(t.Context(), mustCoreDNS(t, rig), readyProfile("never-created"))
+
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// TestCoreDNS_OwnedObjectWithoutIDLabelKept: "!=" alone matches objects
+// without the label; an owned object that carries no profile ID is not stale.
+func TestCoreDNS_OwnedObjectWithoutIDLabelKept(t *testing.T) {
+	rig := newStaleRig(t, staleCoreDNS("cd", nextdnsv1alpha1.NextDNSCoreDNSSpec{}))
+	cd := mustCoreDNS(t, rig)
+	noID := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "no-id", Namespace: "default", Labels: map[string]string{
+		"app.kubernetes.io/name": "coredns", "app.kubernetes.io/instance": "cd",
+		"app.kubernetes.io/component": "dns", "app.kubernetes.io/managed-by": "nextdns-operator",
+	}}}
+	noID.SetOwnerReferences([]metav1.OwnerReference{*metav1.NewControllerRef(cd, nextdnsv1alpha1.GroupVersion.WithKind("NextDNSCoreDNS"))})
+	require.NoError(t, rig.c.Create(t.Context(), noID))
+	rig.reconcile(t)
+	rig.markAvailable(t, staleNewID)
+
+	rig.reconcile(t)
+
+	assert.True(t, rig.exists(t, &corev1.ConfigMap{}, "no-id"))
+	assert.False(t, rig.exists(t, &corev1.ConfigMap{}, rig.name(staleOldID)))
+}
+
+// TestCoreDNS_ProfileSwitchPendingCondition: while the old set waits for the
+// new workload the CR says so; the condition goes once the old set is gone.
+func TestCoreDNS_ProfileSwitchPendingCondition(t *testing.T) {
+	rig := newStaleRig(t, staleCoreDNS("cd", nextdnsv1alpha1.NextDNSCoreDNSSpec{}))
+
+	rig.reconcile(t)
+
+	c := meta.FindStatusCondition(mustCoreDNS(t, rig).Status.Conditions, ConditionTypeProfileSwitchPending)
+	require.NotNil(t, c)
+	assert.Equal(t, metav1.ConditionTrue, c.Status)
+	assert.Equal(t, "WaitingForNewWorkload", c.Reason)
+	assert.Contains(t, c.Message, staleOldID)
+
+	rig.markAvailable(t, staleNewID)
+	rig.reconcile(t)
+
+	assert.Nil(t, meta.FindStatusCondition(mustCoreDNS(t, rig).Status.Conditions, ConditionTypeProfileSwitchPending))
 }
