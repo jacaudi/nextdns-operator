@@ -123,7 +123,9 @@ func (r *NextDNSCoreDNSReconciler) removeStaleProfileResources(ctx context.Conte
 			logger.Info("Deleted resource of an earlier profile ID", "kind", fmt.Sprintf("%T", obj), "name", obj.GetName(),
 				"staleProfileID", obj.GetLabels()[profileIDLabel], "profileID", currentID)
 		case apierrors.IsNotFound(err), apierrors.IsConflict(err):
-			// Gone already, or changed since the read: the next reconcile looks again.
+			// Gone already, or changed since the read (that change re-enqueues
+			// the reconcile through Owns): the next reconcile looks again.
+			logger.V(1).Info("Skipped deleting resource of an earlier profile ID", "name", obj.GetName(), "reason", apierrors.ReasonForError(err))
 		default:
 			return fmt.Errorf("delete %T %s: %w", obj, obj.GetName(), err)
 		}
@@ -149,7 +151,18 @@ func (r *NextDNSCoreDNSReconciler) staleProfileResources(ctx context.Context, co
 	}
 	sel := labels.SelectorFromSet(serviceSelector(r.buildLabels(coreDNS, profile))).Add(*hasID, *otherID)
 	resourceName := r.getResourceName(coreDNS, profile)
-	current := map[string]bool{resourceName: true, pdbNameFor(resourceName): true, r.getServiceName(coreDNS, profile): true}
+	// The current name of each kind; a nameOverride can equal an old
+	// default name, so the skip is per kind.
+	current := func(obj client.Object) bool {
+		switch obj.(type) {
+		case *corev1.Service:
+			return obj.GetName() == r.getServiceName(coreDNS, profile)
+		case *policyv1.PodDisruptionBudget:
+			return obj.GetName() == pdbNameFor(resourceName)
+		default:
+			return obj.GetName() == resourceName
+		}
+	}
 
 	var stale []client.Object
 	for _, list := range []client.ObjectList{
@@ -164,7 +177,7 @@ func (r *NextDNSCoreDNSReconciler) staleProfileResources(ctx context.Context, co
 			return nil, err
 		}
 		for _, item := range items {
-			if obj, ok := item.(client.Object); ok && !current[obj.GetName()] && metav1.IsControlledBy(obj, coreDNS) {
+			if obj, ok := item.(client.Object); ok && !current(obj) && metav1.IsControlledBy(obj, coreDNS) {
 				stale = append(stale, obj)
 			}
 		}
