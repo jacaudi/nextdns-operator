@@ -32,7 +32,11 @@ type SecretKeySelector struct {
 	Name string `json:"name"`
 
 	// Namespace is the namespace of the Secret
-	// If not set, defaults to the namespace of the referencing resource
+	// If not set, defaults to the namespace of the referencing resource.
+	// Another namespace is used only when a ReferenceGrant
+	// (gateway.networking.k8s.io/v1) in it allows NextDNSProfile from the
+	// referencing resource's namespace to this Secret; otherwise the profile
+	// reports Ready=False with reason CredentialsRefNotPermitted.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
 

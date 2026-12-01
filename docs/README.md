@@ -74,6 +74,7 @@ kubectl describe nextdnsprofile my-profile
    kubectl logs -n nextdns-operator-system deploy/nextdns-operator -f
    ```
 3. **Invalid profile ID**: If using `profileID` to adopt an existing profile, verify the ID exists in your NextDNS account.
+4. **`CredentialsRefNotPermitted`**: `credentialsRef` names a Secret in another namespace without a `ReferenceGrant` there. See [Cross-namespace credentials](reference.md#cross-namespace-credentials).
 
 ### CoreDNS Not Starting
 

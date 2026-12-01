@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
 	"github.com/jacaudi/nextdns-operator/internal/nextdns"
@@ -29,6 +30,7 @@ func newTestScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(nextdnsv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(gatewayv1.Install(scheme))
 	return scheme
 }
 
@@ -242,7 +244,7 @@ func TestGetAPIKey(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name: "successful retrieval from different namespace",
+			name: "different namespace without a ReferenceGrant is refused",
 			profile: &nextdnsv1alpha1.NextDNSProfile{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "test-profile",
@@ -265,8 +267,7 @@ func TestGetAPIKey(t *testing.T) {
 					"api-key": []byte("cross-ns-api-key"),
 				},
 			},
-			expectError: false,
-			expectedKey: "cross-ns-api-key",
+			expectError: true,
 		},
 	}
 
@@ -938,7 +939,8 @@ func TestFindProfilesForSecret_CrossNamespace(t *testing.T) {
 	scheme := newTestScheme()
 	ctx := context.Background()
 
-	// Profile in "app" namespace references secret in "platform" namespace
+	// Profile in "app" namespace references secret in "platform" namespace,
+	// allowed by a ReferenceGrant there
 	profile := &nextdnsv1alpha1.NextDNSProfile{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "cross-ns-profile",
@@ -969,13 +971,14 @@ func TestFindProfilesForSecret_CrossNamespace(t *testing.T) {
 
 	fakeClient := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(profile, localProfile).
+		WithObjects(profile, localProfile, grant("platform", profilesFrom("app"), toSecret("shared-creds"))).
 		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 		Build()
 
 	reconciler := &NextDNSProfileReconciler{
-		Client: fakeClient,
-		Scheme: scheme,
+		Client:                  fakeClient,
+		Scheme:                  scheme,
+		ReferenceGrantAvailable: true,
 	}
 
 	secret := &corev1.Secret{
@@ -3538,7 +3541,8 @@ func TestFindProfilesForSecret_WithFieldIndex(t *testing.T) {
 	scheme := newTestScheme()
 	ctx := context.Background()
 
-	// Profile in "app" namespace references secret in "platform" namespace
+	// Profile in "app" namespace references secret in "platform" namespace,
+	// allowed by a ReferenceGrant there
 	crossNsProfile := &nextdnsv1alpha1.NextDNSProfile{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "cross-ns-profile",
@@ -3583,13 +3587,14 @@ func TestFindProfilesForSecret_WithFieldIndex(t *testing.T) {
 
 	fakeClient := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(crossNsProfile, localProfile, unrelatedProfile).
+		WithObjects(crossNsProfile, localProfile, unrelatedProfile, grant("platform", profilesFrom("app"), toSecret("shared-creds"))).
 		WithIndex(&nextdnsv1alpha1.NextDNSProfile{}, credentialsRefIndexField, credentialsRefIndexFunc).
 		Build()
 
 	reconciler := &NextDNSProfileReconciler{
-		Client: fakeClient,
-		Scheme: scheme,
+		Client:                  fakeClient,
+		Scheme:                  scheme,
+		ReferenceGrantAvailable: true,
 	}
 
 	secret := &corev1.Secret{
