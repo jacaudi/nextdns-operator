@@ -163,7 +163,9 @@ Set `nameOverride` when clients point at the Service by name or IP. It keeps the
 
 **When the profile ID changes** (the referenced profile is recreated in NextDNS, or `profileRef` points at another profile), the operator creates a new ConfigMap, workload and PodDisruptionBudget named after the new ID. It deletes the old ones only after every pod of the new workload is available; until then the `ProfileSwitchPending` condition is True and names the old ID. The operator deletes only objects whose labels name an earlier ID of this resource **and** that this NextDNSCoreDNS owns.
 
-The current Service selects this resource's pods of either ID, and only Ready pods receive traffic. Through a `nameOverride` Service or a Gateway, DNS keeps answering during the switch. Until the old pods are deleted, some answers come from the old profile's filtering (in the recreation case, from a profile NextDNS no longer has).
+The current Service selects this resource's pods of either ID, and only Ready pods receive traffic. Through a `nameOverride` Service or a Gateway, DNS keeps answering during the switch.
+
+> **Mixed filtering during the switch:** the new pods become ready before the old ones are deleted. So during a `profileRef` retarget or a profile recreation, the Service answers from both profiles' filtering for a few seconds. Each query goes to one pod, so the same name can be blocked by one profile and allowed by the other. In the recreation case, the old profile no longer exists in NextDNS. This is by design: it avoids a gap with no DNS answers.
 
 The new pods may never become available while the old ones run: with `spec.multus.ips` both sets ask for the same addresses, and required pod anti-affinity or a tight ResourceQuota can also block them. `ProfileSwitchPending` then stays True and the old set keeps serving. Delete the old Deployment or DaemonSet by hand (`kubectl delete deployment <name>-<oldID>-coredns`); the operator removes the rest once the new pods are available.
 
