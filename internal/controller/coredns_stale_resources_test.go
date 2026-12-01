@@ -354,3 +354,51 @@ func TestCoreDNS_ProfileSwitchPendingCondition(t *testing.T) {
 
 	assert.Nil(t, meta.FindStatusCondition(mustCoreDNS(t, rig).Status.Conditions, ConditionTypeProfileSwitchPending))
 }
+
+// TestCoreDNS_NameOverrideEqualToOldDefaultName: pinning the Service to the
+// old default name keeps that Service, but the old workload and ConfigMap
+// with the same name are still stale. The current-name skip is per kind.
+func TestCoreDNS_NameOverrideEqualToOldDefaultName(t *testing.T) {
+	rig := newStaleRig(t, staleCoreDNS("cd", nextdnsv1alpha1.NextDNSCoreDNSSpec{}))
+	cd := mustCoreDNS(t, rig)
+	cd.Spec.Service = &nextdnsv1alpha1.CoreDNSServiceConfig{NameOverride: rig.name(staleOldID)}
+	require.NoError(t, rig.c.Update(t.Context(), cd))
+	rig.reconcile(t)
+	rig.markAvailable(t, staleNewID)
+
+	rig.reconcile(t)
+
+	svc := &corev1.Service{}
+	require.True(t, rig.exists(t, svc, rig.name(staleOldID)), "the pinned Service stays")
+	assert.Equal(t, staleNewID, svc.Labels[profileIDLabel])
+	assert.False(t, rig.exists(t, &appsv1.Deployment{}, rig.name(staleOldID)), "old Deployment")
+	assert.False(t, rig.exists(t, &corev1.ConfigMap{}, rig.name(staleOldID)), "old ConfigMap")
+}
+
+// TestCoreDNS_StaleReadDeleteConflictsAndIsRetried: a delete based on an
+// out-of-date read carries its resourceVersion and fails with a conflict
+// instead of deleting; the next reconcile, with a fresh read, deletes.
+func TestCoreDNS_StaleReadDeleteConflictsAndIsRetried(t *testing.T) {
+	staleRV := true
+	funcs := interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+		if err := c.List(ctx, list, opts...); err != nil {
+			return err
+		}
+		if dl, ok := list.(*appsv1.DeploymentList); ok && staleRV {
+			for i := range dl.Items {
+				dl.Items[i].ResourceVersion = "1"
+			}
+		}
+		return nil
+	}}
+	rig := newStaleRigWith(t, funcs, staleCoreDNS("cd", nextdnsv1alpha1.NextDNSCoreDNSSpec{}))
+	rig.reconcile(t)
+	rig.markAvailable(t, staleNewID)
+
+	rig.reconcile(t)
+	assert.True(t, rig.exists(t, &appsv1.Deployment{}, rig.name(staleOldID)), "a stale read must not delete")
+
+	staleRV = false
+	rig.reconcile(t)
+	assert.False(t, rig.exists(t, &appsv1.Deployment{}, rig.name(staleOldID)))
+}
