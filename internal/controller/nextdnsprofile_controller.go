@@ -217,19 +217,25 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Sync with NextDNS API
 	if err := r.syncWithNextDNS(ctx, profile, apiKey, resolvedLists); err != nil {
 		logger.Error(err, "Failed to sync with NextDNS")
+		var notRecreated string // why a deleted profile is not replaced
 		if mayRecreate(profile, err) {
-			gone, confirmErr := r.confirmProfileGone(ctx, apiKey, profile.Status.ProfileID)
-			if gone {
-				return ctrl.Result{}, r.resetForRecreation(ctx, profile)
-			}
-			if confirmErr != nil {
-				err = confirmErr // the profile's state is unknown: report and retry that
+			if notRecreated = keyChangedSinceGoodSync(&profile.Status, apiKey); notRecreated == "" {
+				gone, confirmErr := r.confirmProfileGone(ctx, apiKey, profile.Status.ProfileID)
+				if gone {
+					return ctrl.Result{}, r.resetForRecreation(ctx, profile)
+				}
+				if confirmErr != nil {
+					err = confirmErr // the profile's state is unknown: report and retry that
+				}
 			}
 		}
 		reason, message, terminal := terminalAPIError(err, cmp.Or(profile.Status.ProfileID, profile.Spec.ProfileID))
 		requeue := 60 * time.Second
 		if terminal {
 			requeue = terminalRequeue(r.SyncPeriod)
+			if notRecreated != "" {
+				message += ". " + notRecreated
+			}
 		} else {
 			reason, message = "SyncFailed", "Failed to sync with NextDNS API"
 		}
@@ -250,6 +256,7 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 	// Update status fields
 	profile.Status.ObservedGeneration = profile.Generation
+	profile.Status.LastSyncKeyDigest = syncKeyDigest(apiKey, profile.Status.ProfileID)
 	profile.Status.AggregatedCounts = &nextdnsv1alpha1.AggregatedCounts{
 		AllowlistDomains: len(dedupeEntries(resolvedLists.Allowlist)),
 		DenylistDomains:  len(dedupeEntries(resolvedLists.Denylist)),
@@ -290,7 +297,8 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		!apiequality.Semantic.DeepEqual(statusBefore.Setup, profile.Status.Setup) ||
 		statusBefore.ProfileID != profile.Status.ProfileID ||
 		statusBefore.Fingerprint != profile.Status.Fingerprint ||
-		statusBefore.ObservedGeneration != profile.Status.ObservedGeneration
+		statusBefore.ObservedGeneration != profile.Status.ObservedGeneration ||
+		statusBefore.LastSyncKeyDigest != profile.Status.LastSyncKeyDigest
 
 	if statusChanged || profile.Status.LastSyncTime == nil {
 		now := metav1.Now()

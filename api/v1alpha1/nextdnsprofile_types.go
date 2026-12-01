@@ -601,6 +601,13 @@ type NextDNSProfileStatus struct {
 	// +optional
 	LastSyncTime *metav1.Time `json:"lastSyncTime,omitempty"`
 
+	// LastSyncKeyDigest records which API key made the last successful sync:
+	// an HMAC-SHA256 over the profile ID keyed with the API key ("v1:" +
+	// base64url), never the key or a plain hash of it. The operator recreates
+	// a deleted profile only while the current key matches it.
+	// +optional
+	LastSyncKeyDigest string `json:"lastSyncKeyDigest,omitempty"`
+
 	// ObservedGeneration is the generation last processed by the controller
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/hmac"
 	"errors"
 	"fmt"
 
@@ -30,6 +31,20 @@ func mayRecreate(profile *nextdnsv1alpha1.NextDNSProfile, syncErr error) bool {
 		profile.Spec.ProfileID == "" &&
 		profile.Status.ProfileID != "" &&
 		profile.Status.LastSyncTime != nil
+}
+
+// keyChangedSinceGoodSync returns why the profile must not be recreated
+// under apiKey, or "" when apiKey made the last successful sync. A 404 under
+// another key may mean "not in this account" rather than "deleted", and the
+// operator must not create a profile in another account on that guess.
+func keyChangedSinceGoodSync(status *nextdnsv1alpha1.NextDNSProfileStatus, apiKey string) string {
+	switch {
+	case status.LastSyncKeyDigest == "":
+		return "The status has no record of the API key that made the last good sync, so the operator will not recreate the profile; delete and recreate the NextDNSProfile to get a new one"
+	case !hmac.Equal([]byte(status.LastSyncKeyDigest), []byte(syncKeyDigest(apiKey, status.ProfileID))):
+		return "The API key changed since the last good sync, so the operator will not recreate the profile: it may still exist in the old key's NextDNS account. Delete and recreate the NextDNSProfile to create one with the current key"
+	}
+	return ""
 }
 
 // confirmProfileGone reads the profile once more, so a stray 404 cannot mint
@@ -73,6 +88,7 @@ func (r *NextDNSProfileReconciler) resetForRecreation(ctx context.Context, profi
 	profile.Status.AppliedTLDs = nil
 	profile.Status.AppliedTLDsDigest = ""
 	profile.Status.LastSyncTime = nil
+	profile.Status.LastSyncKeyDigest = ""
 	r.setCondition(profile, ConditionTypeProfileRecreated, metav1.ConditionTrue, "DeletedInNextDNS", record)
 	r.setCondition(profile, ConditionTypeSynced, metav1.ConditionFalse, reasonProfileRecreating, message)
 	r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reasonProfileRecreating, message)

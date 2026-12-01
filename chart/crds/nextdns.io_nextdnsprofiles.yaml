@@ -821,6 +821,13 @@ spec:
                 description: Fingerprint is the unique profile configuration fingerprint
                   from the NextDNS API
                 type: string
+              lastSyncKeyDigest:
+                description: |-
+                  LastSyncKeyDigest records which API key made the last successful sync:
+                  an HMAC-SHA256 over the profile ID keyed with the API key ("v1:" +
+                  base64url), never the key or a plain hash of it. The operator recreates
+                  a deleted profile only while the current key matches it.
+                type: string
               lastSyncTime:
                 description: LastSyncTime is the last time the profile was synced
                   with NextDNS
