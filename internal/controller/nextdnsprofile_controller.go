@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	sdknextdns "github.com/jacaudi/nextdns"
 
@@ -79,10 +80,14 @@ func DefaultClientFactory(apiKey string) (nextdns.ClientInterface, error) {
 // NextDNSProfileReconciler reconciles a NextDNSProfile object
 type NextDNSProfileReconciler struct {
 	client.Client
-	Scheme            *runtime.Scheme
-	ClientFactory     ClientFactory
-	SyncPeriod        time.Duration
-	lastMetricsUpdate time.Time
+	Scheme        *runtime.Scheme
+	ClientFactory ClientFactory
+	SyncPeriod    time.Duration
+	// ReferenceGrantAvailable reports whether the API server serves
+	// gateway.networking.k8s.io/v1 ReferenceGrant, detected at startup.
+	// Without it every cross-namespace credentialsRef is refused.
+	ReferenceGrantAvailable bool
+	lastMetricsUpdate       time.Time
 }
 
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnsprofiles,verbs=get;list;watch;create;update;patch;delete
@@ -92,6 +97,7 @@ type NextDNSProfileReconciler struct {
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnsdenylists,verbs=get;list;watch
 // +kubebuilder:rbac:groups=nextdns.io,resources=nextdnstldlists,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -150,12 +156,17 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	apiKey, err := r.getAPIKey(ctx, profile)
 	if err != nil {
 		logger.Error(err, "Failed to get API credentials")
-		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, "CredentialsNotFound")
-		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, "CredentialsNotFound", err.Error())
+		reason, requeue := "CredentialsNotFound", 30*time.Second
+		if errors.Is(err, errCredentialsRefNotPermitted) {
+			// Retrying cannot fix it; the ReferenceGrant watch reconciles at once.
+			reason, requeue = reasonCredentialsRefNotPermitted, terminalRequeue(r.SyncPeriod)
+		}
+		metrics.RecordProfileSyncError(profile.Name, profile.Namespace, reason)
+		r.setCondition(profile, ConditionTypeReady, metav1.ConditionFalse, reason, err.Error())
 		if updateErr := r.Status().Update(ctx, profile); updateErr != nil {
 			logger.Error(updateErr, "Failed to update status")
 		}
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeue}, nil
 	}
 
 	// Determine mode (default: managed)
@@ -380,6 +391,11 @@ func (r *NextDNSProfileReconciler) getAPIKey(ctx context.Context, profile *nextd
 	secretNamespace := profile.Spec.CredentialsRef.Namespace
 	if secretNamespace == "" {
 		secretNamespace = profile.Namespace
+	}
+	if secretNamespace != profile.Namespace {
+		if err := r.checkCredentialsGrant(ctx, profile, secretNamespace, secretName); err != nil {
+			return "", err
+		}
 	}
 
 	secret := &corev1.Secret{}
@@ -1797,8 +1813,10 @@ func (r *NextDNSProfileReconciler) findProfilesForTLDList(ctx context.Context, o
 
 // findProfilesForSecret returns reconcile requests for profiles referencing the secret.
 // Uses a field index on credentialsRef for efficient lookups instead of listing all profiles.
-// Matches both same-namespace references (credentialsRef.namespace empty) and
-// cross-namespace references (credentialsRef.namespace explicitly set).
+// Matches same-namespace references and granted cross-namespace references.
+// An ungranted cross-namespace profile is skipped: reconciling it on another
+// namespace's Secret events would reveal those events through its status and
+// metrics. The ReferenceGrant watch enqueues it once a grant allows it.
 func (r *NextDNSProfileReconciler) findProfilesForSecret(ctx context.Context, obj client.Object) []reconcile.Request {
 	secret, ok := obj.(*corev1.Secret)
 	if !ok {
@@ -1815,6 +1833,15 @@ func (r *NextDNSProfileReconciler) findProfilesForSecret(ctx context.Context, ob
 
 	var requests []reconcile.Request
 	for _, profile := range profiles.Items {
+		if profile.Namespace != secret.Namespace {
+			if err := r.checkCredentialsGrant(ctx, &profile, secret.Namespace, secret.Name); err != nil {
+				if !errors.Is(err, errCredentialsRefNotPermitted) {
+					log.FromContext(ctx).Error(err, "Failed to check the ReferenceGrant for secret watch",
+						"profile", profile.Namespace+"/"+profile.Name)
+				}
+				continue
+			}
+		}
 		requests = append(requests, reconcile.Request{
 			NamespacedName: types.NamespacedName{
 				Name:      profile.Name,
@@ -1888,8 +1915,16 @@ func (r *NextDNSProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	); err != nil {
 		return fmt.Errorf("failed to create field index for credentialsRef: %w", err)
 	}
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(),
+		&nextdnsv1alpha1.NextDNSProfile{},
+		crossNamespaceCredentialsIndexField,
+		crossNamespaceCredentialsIndexFunc,
+	); err != nil {
+		return fmt.Errorf("failed to create field index for cross-namespace credentialsRef: %w", err)
+	}
 
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&nextdnsv1alpha1.NextDNSProfile{}).
 		Watches(
 			&nextdnsv1alpha1.NextDNSAllowlist{},
@@ -1910,6 +1945,12 @@ func (r *NextDNSProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&corev1.ConfigMap{},
 			handler.EnqueueRequestsFromMapFunc(r.findProfilesForConfigMap),
-		).
-		Complete(r)
+		)
+	if r.ReferenceGrantAvailable {
+		b = b.Watches(
+			&gatewayv1.ReferenceGrant{},
+			handler.EnqueueRequestsFromMapFunc(r.findProfilesForReferenceGrant),
+		)
+	}
+	return b.Complete(r)
 }

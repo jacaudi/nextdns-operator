@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -24,12 +25,22 @@ import (
 // skipped envtest is a test that never ran.
 func startEnvtest(t *testing.T) client.Client {
 	t.Helper()
+	c, err := client.New(startEnvtestConfig(t), client.Options{Scheme: newTestScheme()})
+	require.NoError(t, err)
+	return c
+}
+
+// startEnvtestConfig starts a real kube-apiserver with the operator's CRDs
+// plus extraCRDPaths and returns its config. It fails when KUBEBUILDER_ASSETS
+// is not set.
+func startEnvtestConfig(t *testing.T, extraCRDPaths ...string) *rest.Config {
+	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Fatal("KUBEBUILDER_ASSETS is unset or empty: envtest assets are required; run `task test`, and if it was set by `setup-envtest use`, check that command did not fail")
 	}
 
 	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+		CRDDirectoryPaths:     append([]string{filepath.Join("..", "..", "config", "crd", "bases")}, extraCRDPaths...),
 		ErrorIfCRDPathMissing: true,
 	}
 	cfg, err := env.Start()
@@ -39,10 +50,7 @@ func startEnvtest(t *testing.T) client.Client {
 			t.Errorf("stop envtest: %v", err)
 		}
 	})
-
-	c, err := client.New(cfg, client.Options{Scheme: newTestScheme()})
-	require.NoError(t, err)
-	return c
+	return cfg
 }
 
 // TestEnvtest_FinalizerKeepsExplicitEmptyLists pins the D5 trap: a typed

@@ -81,6 +81,7 @@ rbac:
             - gateway.networking.k8s.io
           resources:
             - gatewayclasses
+            - referencegrants
           verbs:
             - get
             - list

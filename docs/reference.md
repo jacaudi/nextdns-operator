@@ -8,6 +8,24 @@ Complete field reference for all 5 NextDNS Operator custom resources, including 
 
 ## Upgrading
 
+### A cross-namespace `credentialsRef` needs a ReferenceGrant
+
+A `NextDNSProfile` whose `credentialsRef.namespace` names another namespace now uses that Secret only when a `ReferenceGrant` (`gateway.networking.k8s.io/v1`, Gateway API v1.5+) in the Secret's namespace allows it. Without one the profile reports `Ready=False` with reason `CredentialsRefNotPermitted` and stops syncing; the remote NextDNS profile is left as is. A `NextDNSCoreDNS` using it keeps its running CoreDNS pods, but reports `Ready=False` with reason `ProfileNotReady` and applies no spec change until the profile is ready again. Same-namespace references are unaffected.
+
+Find the affected profiles before upgrading:
+
+```bash
+kubectl get nextdnsprofiles -A -o json | jq -r '.items[]
+  | select((.spec.credentialsRef.namespace // "") as $n | $n != "" and $n != .metadata.namespace)
+  | "\(.metadata.namespace)/\(.metadata.name) -> \(.spec.credentialsRef.namespace)/\(.spec.credentialsRef.name)"'
+```
+
+For each one, create a grant in the Secret's namespace (see [Cross-namespace credentials](#cross-namespace-credentials)), or move the profile next to its Secret.
+
+**Do not delete and recreate an affected profile to move it.** Deleting a profile whose credentials are refused removes it from the cluster without deleting the remote profile, and the new `NextDNSProfile` creates another remote profile with a new ID, so clients and `NextDNSCoreDNS` resources still pointing at the old ID stop matching. To move one, set `spec.profileID` on the new `NextDNSProfile` to the old one's `status.profileID`, so it adopts the existing remote profile.
+
+The ReferenceGrant CRD must be installed when the operator starts: it is detected once, at startup. The standard-channel CRD file `gateway.networking.k8s.io_referencegrants.yaml` is enough; the rest of Gateway API is not needed. After installing it, restart the operator. The operator now also exits at startup, and its pod restarts, when API discovery fails for `gateway.networking.k8s.io/v1`, instead of starting without gateway support and refusing every cross-namespace `credentialsRef`.
+
 ### TLDs applied by earlier releases
 
 TLD entries that an earlier release applied through `/security/tlds`, and that are no longer in any `NextDNSTLDList`, stay on the remote denylist as ordinary entries: this release only removes the TLD entries it recorded in `status.appliedTLDs`. Remove such stale TLDs by hand in the NextDNS dashboard (Denylist).
@@ -30,6 +48,33 @@ Only the operator may write `nextdnsprofiles/status`, because it is the trust bo
 
 Anyone who can patch the status subresource can point a profile's sync at another NextDNS profile reachable with the same API key. The chart and `config/rbac` grant `nextdnsprofiles/status` write (`get`, `patch`, `update`) only to the operator's ServiceAccount, through its own ClusterRole and ClusterRoleBinding. Neither ships an aggregated `edit`/`admin` role. Keep it that way: don't grant `patch` or `update` on `nextdnsprofiles/status` to users or other workloads, and check any aggregated or custom roles in your cluster (cluster-admin always has it).
 
+## Cross-namespace credentials
+
+By default a `NextDNSProfile` reads its API key only from a Secret in its own namespace. To use a Secret in another namespace, create a `ReferenceGrant` in the Secret's namespace that allows `NextDNSProfile` from the profile's namespace to that Secret:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: nextdns-credentials-from-default
+  namespace: dns-system          # the Secret's namespace
+spec:
+  from:
+    - group: nextdns.io
+      kind: NextDNSProfile
+      namespace: default         # the profile's namespace
+  to:
+    - group: ""
+      kind: Secret
+      name: nextdns-credentials  # omit to allow every Secret in dns-system
+```
+
+The operator checks the grant before it reads the Secret, and a refused reference gets the same message whether or not the Secret exists. Creating, changing or deleting a grant takes effect at once. When a grant is deleted, the profiles that relied on it report `CredentialsRefNotPermitted`. Deleting such a profile then removes it without deleting its remote NextDNS profile, because the operator may no longer use the key. This holds for any credentials error at deletion, such as a missing Secret or a failed ReferenceGrant read: the remote profile stays in NextDNS and must be deleted in the dashboard. Changes to a Secret in another namespace reconcile only the profiles a grant allows.
+
+Treat the right to create `ReferenceGrant`s in a namespace like the right to read its Secrets: a grant lets every `NextDNSProfile` in the `from` namespace use the Secret's value as its API key. Always set `to.name`. A grant names namespaces, not objects, so it still applies if the `from` namespace is deleted and created again. This chart grants `referencegrants` write to no one; check the roles in your cluster before delegating it.
+
+The ReferenceGrant API must be served at `gateway.networking.k8s.io/v1` (Gateway API v1.5+) when the operator starts. Without it every cross-namespace `credentialsRef` is refused, with a message saying so; install the CRD and restart the operator. Removing the CRD while the operator runs is not detected: it keeps using the grants it last saw until it restarts.
+
 ## NextDNSProfile
 
 The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps to one profile in the NextDNS dashboard.
@@ -41,7 +86,7 @@ The primary resource for managing a NextDNS profile. Each `NextDNSProfile` maps 
 | `name` | string | No | | Human-readable name shown in NextDNS dashboard (1-100 chars) |
 | `mode` | string | No | `managed` | Operational mode: `observe` (read-only) or `managed` (sync spec to remote) |
 | `credentialsRef.name` | string | Yes | | Name of the Secret containing the API key |
-| `credentialsRef.namespace` | string | No | CR's namespace | Namespace of the Secret (for cross-namespace references) |
+| `credentialsRef.namespace` | string | No | CR's namespace | Namespace of the Secret. Another namespace needs a ReferenceGrant there; see [Cross-namespace credentials](#cross-namespace-credentials) |
 | `credentialsRef.key` | string | No | `api-key` | Key within the Secret |
 | `profileID` | string | No | | Existing NextDNS profile ID to adopt. If unset, a new profile is created |
 | `allowlistRefs` | ListReference[] | No | | References to NextDNSAllowlist resources |
@@ -209,6 +254,13 @@ A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mod
 | `SyncFailed` / `ObserveFailed` | Any other NextDNS API error (network, 5xx, 401, rejected body) | Retried every 60 seconds; see `message` |
 
 On deletion, a 404 from NextDNS means the profile is already gone and counts as deleted.
+
+The credentials Secret sets **Ready** to False with its own reason, which also labels `nextdns_profiles_sync_errors_total`:
+
+| Reason | Cause | Fix |
+|--------|-------|-----|
+| `CredentialsNotFound` | The Secret or its key is missing, in the profile's own namespace or a granted one, or the operator could not read the ReferenceGrants (see `message`) | Create the Secret, or correct `credentialsRef`. Retried every 30 seconds |
+| `CredentialsRefNotPermitted` | `credentialsRef` names a Secret in another namespace with no `ReferenceGrant` there allowing it, or the ReferenceGrant API was not served at operator startup | Create the grant (see [Cross-namespace credentials](#cross-namespace-credentials)), or install the CRD and restart the operator. Retried only at the sync period (`--sync-period`; hourly when it is 0); a grant change reconciles the profile at once |
 
 ---
 

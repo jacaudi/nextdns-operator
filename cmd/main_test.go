@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"go/parser"
 	"go/token"
 	"log/slog"
@@ -9,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
 )
 
 func TestSetupLogger_DefaultLevel(t *testing.T) {
@@ -160,6 +163,43 @@ func TestDetectGatewayAPI(t *testing.T) {
 	}
 }
 
+func TestDetectReferenceGrant(t *testing.T) {
+	tests := []struct {
+		name  string
+		lists []*metav1.APIResourceList
+		want  bool
+	}{
+		{
+			name:  "served in v1 alone",
+			lists: []*metav1.APIResourceList{gatewayList("gateway.networking.k8s.io/v1", "ReferenceGrant")},
+			want:  true,
+		},
+		{
+			name: "served in v1 with the rest of Gateway API",
+			lists: []*metav1.APIResourceList{
+				gatewayList("gateway.networking.k8s.io/v1", "GatewayClass", "Gateway", "ReferenceGrant"),
+				gatewayList("gateway.networking.k8s.io/v1beta1", "ReferenceGrant"),
+			},
+			want: true,
+		},
+		{
+			name:  "served only in v1beta1",
+			lists: []*metav1.APIResourceList{gatewayList("gateway.networking.k8s.io/v1beta1", "ReferenceGrant")},
+		},
+		{
+			name:  "Gateway API without ReferenceGrant",
+			lists: []*metav1.APIResourceList{gatewayList("gateway.networking.k8s.io/v1", "GatewayClass", "TCPRoute", "UDPRoute")},
+		},
+		{name: "empty discovery"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, detectReferenceGrant(tt.lists))
+		})
+	}
+}
+
 // TestMainEmbedsTZData pins the time/tzdata import: the image is FROM scratch
 // and has no zoneinfo, and recreation timezones are checked with time.LoadLocation.
 func TestMainEmbedsTZData(t *testing.T) {
@@ -171,4 +211,24 @@ func TestMainEmbedsTZData(t *testing.T) {
 		paths = append(paths, imp.Path.Value)
 	}
 	assert.Contains(t, paths, `"time/tzdata"`)
+}
+
+// A discovery error is fatal unless it is a partial failure of groups other
+// than Gateway API v1: missing that group would silently refuse every granted
+// cross-namespace credentialsRef and disable gateway support until restart.
+func TestDiscoveryErrorIsFatal(t *testing.T) {
+	failed := func(gvs ...schema.GroupVersion) error {
+		groups := map[schema.GroupVersion]error{}
+		for _, gv := range gvs {
+			groups[gv] = errors.New("unavailable")
+		}
+		return &discovery.ErrGroupDiscoveryFailed{Groups: groups}
+	}
+	gatewayV1 := schema.GroupVersion{Group: "gateway.networking.k8s.io", Version: "v1"}
+
+	assert.False(t, discoveryErrorIsFatal(nil))
+	assert.False(t, discoveryErrorIsFatal(failed(schema.GroupVersion{Group: "metrics.k8s.io", Version: "v1beta1"})))
+	assert.True(t, discoveryErrorIsFatal(failed(gatewayV1)))
+	assert.True(t, discoveryErrorIsFatal(failed(schema.GroupVersion{Group: "metrics.k8s.io", Version: "v1beta1"}, gatewayV1)))
+	assert.True(t, discoveryErrorIsFatal(errors.New("connection refused")))
 }

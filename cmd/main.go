@@ -19,9 +19,11 @@ import (
 	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/discovery"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -133,29 +135,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Detect Gateway API CRDs
-	discoveryClient, err := discovery.NewDiscoveryClientForConfig(mgr.GetConfig())
-	if err != nil {
-		setupLog.Error(err, "unable to create discovery client")
-		os.Exit(1)
-	}
-
-	_, apiResourceList, err := discoveryClient.ServerGroupsAndResources()
-	if err != nil {
-		setupLog.Info("Warning: could not fully discover API resources", "error", err)
-	}
-	gatewayAPIAvailable, missingGatewayKinds := detectGatewayAPI(apiResourceList)
-	if gatewayAPIAvailable {
-		setupLog.Info("Gateway API CRDs detected, enabling gateway support")
-	} else {
-		setupLog.Info("Gateway API support disabled: Gateway API CRDs v1.6+ with v1 TCPRoute/UDPRoute are required",
-			"group", gatewayGroupVersion, "missingKinds", missingGatewayKinds)
-	}
+	gatewayAPIAvailable, referenceGrantAvailable := discoverOptionalAPIs(mgr.GetConfig())
 
 	if err = (&controller.NextDNSProfileReconciler{
-		Client:     mgr.GetClient(),
-		Scheme:     mgr.GetScheme(),
-		SyncPeriod: syncDuration,
+		Client:                  mgr.GetClient(),
+		Scheme:                  mgr.GetScheme(),
+		SyncPeriod:              syncDuration,
+		ReferenceGrantAvailable: referenceGrantAvailable,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "NextDNSProfile")
 		os.Exit(1)
@@ -262,4 +248,77 @@ func setupLogger(level, format string) *slog.Logger {
 		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slogLevel})
 	}
 	return slog.New(handler)
+}
+
+// detectReferenceGrant reports whether gatewayGroupVersion serves
+// ReferenceGrant (Gateway API v1.5+). It is checked on its own: a cluster may
+// install the ReferenceGrant CRD without the rest of Gateway API. Without it
+// every cross-namespace credentialsRef is refused.
+func detectReferenceGrant(lists []*metav1.APIResourceList) bool {
+	for _, list := range lists {
+		if list.GroupVersion != gatewayGroupVersion {
+			continue
+		}
+		for _, resource := range list.APIResources {
+			if resource.Kind == "ReferenceGrant" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// discoveryErrorIsFatal reports whether a ServerGroupsAndResources error must
+// stop startup: any error other than a partial group failure, or a partial
+// failure that includes gatewayGroupVersion. Detection runs only at startup,
+// so carrying on would refuse every granted cross-namespace credentialsRef and
+// disable gateway support until the next restart; exiting lets the pod retry.
+func discoveryErrorIsFatal(err error) bool {
+	if err == nil {
+		return false
+	}
+	failed, ok := discovery.GroupDiscoveryFailedErrorGroups(err)
+	if !ok {
+		return true
+	}
+	_, gatewayFailed := failed[schema.GroupVersion(gatewayv1.GroupVersion)]
+	return gatewayFailed
+}
+
+// discoverOptionalAPIs detects, once at startup, whether the API server serves
+// the Gateway API kinds the gateway support needs and ReferenceGrant, which
+// cross-namespace credentialsRef needs. It exits when discovery fails in a way
+// that could hide either.
+func discoverOptionalAPIs(cfg *rest.Config) (gatewayAPIAvailable, referenceGrantAvailable bool) {
+	discoveryClient, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		setupLog.Error(err, "unable to create discovery client")
+		os.Exit(1)
+	}
+
+	_, apiResourceList, err := discoveryClient.ServerGroupsAndResources()
+	if discoveryErrorIsFatal(err) {
+		setupLog.Error(err, "API discovery failed; Gateway API and ReferenceGrant support cannot be detected", "group", gatewayGroupVersion)
+		os.Exit(1)
+	}
+	if err != nil {
+		setupLog.Info("Warning: could not fully discover API resources", "error", err)
+	}
+
+	gatewayAPIAvailable, missingGatewayKinds := detectGatewayAPI(apiResourceList)
+	if gatewayAPIAvailable {
+		setupLog.Info("Gateway API CRDs detected, enabling gateway support")
+	} else {
+		setupLog.Info("Gateway API support disabled: Gateway API CRDs v1.6+ with v1 TCPRoute/UDPRoute are required",
+			"group", gatewayGroupVersion, "missingKinds", missingGatewayKinds)
+	}
+
+	referenceGrantAvailable = detectReferenceGrant(apiResourceList)
+	if referenceGrantAvailable {
+		setupLog.Info("ReferenceGrant detected, cross-namespace credentialsRef needs a ReferenceGrant in the Secret's namespace")
+	} else {
+		setupLog.Info("ReferenceGrant not detected, every cross-namespace credentialsRef is refused; "+
+			"install the ReferenceGrant CRD (Gateway API v1.5+) and restart to allow them", "group", gatewayGroupVersion)
+	}
+	return gatewayAPIAvailable, referenceGrantAvailable
 }
