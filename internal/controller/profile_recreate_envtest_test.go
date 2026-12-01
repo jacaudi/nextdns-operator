@@ -40,6 +40,7 @@ func TestEnvtest_RecreateDeletedProfile(t *testing.T) {
 	p.Status.ProfileID = goneID
 	p.Status.Fingerprint = "fp-" + goneID
 	p.Status.LastSyncTime = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+	p.Status.LastSyncKeyDigest = syncKeyDigest("test-api-key", goneID)
 	require.NoError(t, c.Status().Update(ctx, p))
 
 	r := &NextDNSProfileReconciler{

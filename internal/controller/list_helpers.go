@@ -169,9 +169,22 @@ func appliedTLDsDigest(apiKey, profileID string, ids []string) string {
 	if len(ids) == 0 {
 		return ""
 	}
+	return keyedDigest(apiKey, "nextdns-operator/appliedTLDs/v1", append([]string{profileID}, ids...)...)
+}
+
+// syncKeyDigest records which API key made a successful sync of profileID,
+// for status.lastSyncKeyDigest. Never log it or the key.
+func syncKeyDigest(apiKey, profileID string) string {
+	return keyedDigest(apiKey, "nextdns-operator/lastSyncKey/v1", profileID)
+}
+
+// keyedDigest is an HMAC-SHA256 keyed with the API key over a domain tag, then
+// each field as a big-endian uint32 length followed by the bytes, so no field
+// can shift a boundary and no digest stands in for another kind.
+func keyedDigest(apiKey, tag string, fields ...string) string {
 	mac := hmac.New(sha256.New, []byte(apiKey))
-	mac.Write([]byte("nextdns-operator/appliedTLDs/v1\x00"))
-	for _, field := range append([]string{profileID}, ids...) {
+	mac.Write([]byte(tag + "\x00"))
+	for _, field := range fields {
 		mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(field)))) //nolint:gosec // G115: a profile or TLD ID is far below 4 GiB
 		mac.Write([]byte(field))
 	}

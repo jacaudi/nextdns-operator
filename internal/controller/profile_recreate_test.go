@@ -54,6 +54,7 @@ func syncedProfile(name string, spec nextdnsv1alpha1.NextDNSProfileSpec) *nextdn
 	p.Status.Setup = &nextdnsv1alpha1.ProfileSetup{}
 	p.Status.AppliedTLDs = []string{"tk"}
 	p.Status.AppliedTLDsDigest = "digest-of-" + goneID
+	p.Status.LastSyncKeyDigest = syncKeyDigest("test-api-key", goneID) // the key the rig uses
 	return p
 }
 
@@ -109,6 +110,7 @@ func TestRecreate_CreatedProfileDeletedInNextDNS(t *testing.T) {
 	assert.Nil(t, p.Status.Setup)
 	assert.Nil(t, p.Status.AppliedTLDs)
 	assert.Empty(t, p.Status.AppliedTLDsDigest)
+	assert.Empty(t, p.Status.LastSyncKeyDigest)
 	recreated := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeProfileRecreated)
 	require.NotNil(t, recreated)
 	assert.Equal(t, metav1.ConditionTrue, recreated.Status)
@@ -128,6 +130,7 @@ func TestRecreate_CreatedProfileDeletedInNextDNS(t *testing.T) {
 	p = rig.profile(t)
 	assert.Equal(t, fakeProfileID, p.Status.ProfileID)
 	assert.Equal(t, "Synced", rig.condition(t, ConditionTypeReady).Reason)
+	assert.Equal(t, syncKeyDigest("test-api-key", fakeProfileID), p.Status.LastSyncKeyDigest, "the replacement's good sync records its key")
 	assert.Equal(t, 1, posts(api))
 	cm := &corev1.ConfigMap{}
 	require.NoError(t, rig.k8s.Get(t.Context(), types.NamespacedName{Name: "recreate-nextdns", Namespace: "default"}, cm))
@@ -265,4 +268,63 @@ func TestRecreate_StatusWriteFails(t *testing.T) {
 	assert.Equal(t, goneID, rig.profile(t).Status.ProfileID)
 	assert.Empty(t, drain(rec))
 	assert.Zero(t, posts(api))
+}
+
+// TestRecreate_KeyChangedSinceLastGoodSync: a 404 under another API key may
+// mean "not in this account", not "deleted"; the operator must not create a
+// profile there.
+func TestRecreate_KeyChangedSinceLastGoodSync(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	p := syncedProfile("key-changed", nextdnsv1alpha1.NextDNSProfileSpec{})
+	p.Status.LastSyncKeyDigest = syncKeyDigest("previous-api-key", goneID)
+	rig, rec := newRecreateRig(t, p, h)
+
+	res := rig.reconcile(t)
+
+	assertSlowRequeue(t, res)
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+	assert.Contains(t, rig.condition(t, ConditionTypeReady).Message, "API key changed since the last good sync")
+}
+
+// TestRecreate_NoKeyRecord: a status written before this field existed has
+// no record of the key, so it cannot prove the key is the same.
+func TestRecreate_NoKeyRecord(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	p := syncedProfile("no-key-record", nextdnsv1alpha1.NextDNSProfileSpec{})
+	p.Status.LastSyncKeyDigest = ""
+	rig, rec := newRecreateRig(t, p, h)
+
+	rig.reconcile(t)
+
+	assertNotRecreated(t, rig, rec, api, "ProfileNotFound")
+	assert.Contains(t, rig.condition(t, ConditionTypeReady).Message, "no record of the API key")
+}
+
+// TestSyncKeyDigest_UpdatedByGoodSyncAfterRotation: a rotated key that syncs
+// successfully becomes the key recreation trusts, even when nothing else in
+// the status changes.
+func TestSyncKeyDigest_UpdatedByGoodSyncAfterRotation(t *testing.T) {
+	api, _ := newFakeNextDNS(t, `[]`, "")
+	rig := newAPIErrorRig(t, managedProfile("rotated", nextdnsv1alpha1.NextDNSProfileSpec{}, fakeProfileID), "previous-api-key", api)
+	rig.reconcile(t)
+	require.Equal(t, syncKeyDigest("previous-api-key", fakeProfileID), rig.profile(t).Status.LastSyncKeyDigest, "a good sync records its key")
+
+	secret := &corev1.Secret{}
+	require.NoError(t, rig.k8s.Get(t.Context(), types.NamespacedName{Name: "nextdns-secret", Namespace: "default"}, secret))
+	secret.Data["api-key"] = []byte("rotated-api-key")
+	require.NoError(t, rig.k8s.Update(t.Context(), secret))
+	rig.reconcile(t)
+
+	assert.Equal(t, "Synced", rig.condition(t, ConditionTypeReady).Reason)
+	assert.Equal(t, syncKeyDigest("rotated-api-key", fakeProfileID), rig.profile(t).Status.LastSyncKeyDigest)
+}
+
+func TestSyncKeyDigest(t *testing.T) {
+	d := syncKeyDigest("k1", "p1")
+	assert.True(t, strings.HasPrefix(d, "v1:"))
+	assert.NotContains(t, d, "k1", "never the key itself")
+	assert.Equal(t, d, syncKeyDigest("k1", "p1"))
+	assert.NotEqual(t, d, syncKeyDigest("k2", "p1"), "another key")
+	assert.NotEqual(t, d, syncKeyDigest("k1", "p2"), "another profile")
+	assert.NotEqual(t, d, appliedTLDsDigest("k1", "p1", []string{"x"}), "its own domain tag")
 }
