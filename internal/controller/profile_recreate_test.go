@@ -326,5 +326,5 @@ func TestSyncKeyDigest(t *testing.T) {
 	assert.Equal(t, d, syncKeyDigest("k1", "p1"))
 	assert.NotEqual(t, d, syncKeyDigest("k2", "p1"), "another key")
 	assert.NotEqual(t, d, syncKeyDigest("k1", "p2"), "another profile")
-	assert.NotEqual(t, d, appliedTLDsDigest("k1", "p1", []string{"x"}), "its own domain tag")
+	assert.NotEqual(t, keyedDigest("k1", "tag-a", "p1"), keyedDigest("k1", "tag-b", "p1"), "the domain tag separates digests")
 }

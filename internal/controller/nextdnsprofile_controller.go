@@ -297,12 +297,18 @@ func (r *NextDNSProfileReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		!apiequality.Semantic.DeepEqual(statusBefore.Setup, profile.Status.Setup) ||
 		statusBefore.ProfileID != profile.Status.ProfileID ||
 		statusBefore.Fingerprint != profile.Status.Fingerprint ||
-		statusBefore.ObservedGeneration != profile.Status.ObservedGeneration ||
-		statusBefore.LastSyncKeyDigest != profile.Status.LastSyncKeyDigest
+		statusBefore.ObservedGeneration != profile.Status.ObservedGeneration
+	// A key change alone is written without touching lastSyncTime: with a CRD
+	// older than lastSyncKeyDigest the server prunes the field, so it always
+	// reads back changed, and the write must then be a no-op that enqueues
+	// nothing rather than a new lastSyncTime on every sync.
+	keyChanged := statusBefore.LastSyncKeyDigest != profile.Status.LastSyncKeyDigest
 
-	if statusChanged || profile.Status.LastSyncTime == nil {
-		now := metav1.Now()
-		profile.Status.LastSyncTime = &now
+	if statusChanged || keyChanged || profile.Status.LastSyncTime == nil {
+		if statusChanged || profile.Status.LastSyncTime == nil {
+			now := metav1.Now()
+			profile.Status.LastSyncTime = &now
+		}
 
 		if err := r.Status().Update(ctx, profile); err != nil {
 			logger.Error(err, "Failed to update status")

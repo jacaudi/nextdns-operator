@@ -38,6 +38,10 @@ TLD entries that an earlier release applied through `/security/tlds`, and that a
 
 The operator honours `status.appliedTLDs` only when `status.appliedTLDsDigest` matches: an HMAC-SHA256 over the profile ID and the IDs, keyed with the profile's API key. A status edit or an API-key rotation makes the operator ignore the record once and write a fresh one on the next sync. TLDs removed from every TLD list in that same window stay on the remote denylist; remove them by hand in the dashboard. The digest proves the operator wrote the record for this profile and key, not that it is the latest one: restoring an older record the operator wrote can make it remove a TLD it applied earlier. A record without a valid digest is cleared from the status.
 
+### Apply the CRDs before upgrading
+
+Helm installs `chart/crds/` but never upgrades it. Apply the release's CRDs first (`kubectl apply -f chart/crds/`, as for earlier CRD changes). With an older NextDNSProfile CRD the API server drops `status.lastSyncKeyDigest`, so the operator never recreates a profile deleted in NextDNS (it reports `ProfileNotFound` instead).
+
 ### CoreDNS resources left by an earlier profile ID
 
 Earlier releases left the ConfigMap, workload, PodDisruptionBudget and Service of a previous profile ID running after the ID changed. The first reconcile after upgrading deletes those that the NextDNSCoreDNS owns, once its current workload is available. Clients that still use the old Service name or ClusterIP stop resolving; point them at the current Service (`status.dnsIP`), or set `spec.service.nameOverride` for a name and IP that survive later ID changes.
@@ -246,7 +250,7 @@ At least one day must be set under `times`.
 | `setup.dohURL` | string | DNS-over-HTTPS URL (e.g., `https://dns.nextdns.io/abc123`) |
 | `conditions` | []Condition | Standard Kubernetes conditions (see Conditions below) |
 | `lastSyncTime` | Time | Last time the profile was synced with NextDNS API |
-| `lastSyncKeyDigest` | string | Which API key made the last successful sync: HMAC-SHA256 (`v1:` + base64url) over the profile ID, keyed with that key; never the key or a plain hash of it. Every successful sync rewrites it, so a rotated key that syncs becomes the trusted one. Recreation needs the current key to match it |
+| `lastSyncKeyDigest` | string | Which API key made the last good sync: HMAC-SHA256 (`v1:` + base64url) over the profile ID, keyed with that key; never the key or a plain hash of it. Every good sync rewrites it, so a rotated key that syncs becomes the trusted one. Recreation needs the current key to match it |
 | `observedGeneration` | int64 | Generation last processed by the controller |
 | `observedConfig` | ObservedConfig | Full observed state of remote profile (observe mode only) |
 | `observedConfig.blockedTLDs` | []string | Active single-label entries of the remote denylist (TLD blocks); they also appear in `observedConfig.denylist` |
@@ -274,12 +278,12 @@ A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mod
 
 On deletion, a 404 from NextDNS means the profile is already gone and counts as deleted.
 
-**A created profile deleted in NextDNS is recreated.** If the operator created the profile (no `spec.profileID`), it had synced successfully at least once, and the API key in use is the one that made the last successful sync (`status.lastSyncKeyDigest`), a 404 that a second read confirms makes the operator replace it:
+**A created profile deleted in NextDNS is recreated.** If the operator created the profile (no `spec.profileID`), it had synced successfully at least once, and the API key in use is the one that made the last good sync (`status.lastSyncKeyDigest`), a 404 that a second read confirms makes the operator replace it:
 
 1. The status drops the old `profileID`, `fingerprint`, `setup`, `appliedTLDs`, `lastSyncTime` and `lastSyncKeyDigest`. **Ready** and **Synced** become False with reason `ProfileRecreating`. **ProfileRecreated** becomes True, and a Warning Event `ProfileRecreated` names the old ID.
 2. The next reconcile, which that status change starts at once, creates a new NextDNS profile, applies the whole spec and writes the new `status.profileID`. The connection ConfigMap and any `NextDNSCoreDNS` follow the new ID (see [coredns.md](coredns.md)).
 
-A new profile has a new ID, so devices and DoH/DoT URLs that use the old ID must be updated. If the replacement 404s before its first successful sync, the operator does not replace it again; it reports `ProfileNotFound`. If the confirming read fails for another reason, that error is reported with its own reason: `Unauthorized` (retried at the sync period) or `SyncFailed` (retried every 60 seconds). Adopted profiles (`spec.profileID` set) and observe mode are never recreated. If the API key changed since the last successful sync, a 404 may mean the profile is in another NextDNS account rather than deleted, so the operator does not recreate it: it reports `ProfileNotFound`, and the message says the key changed. A status written before this release has no `lastSyncKeyDigest` until the next successful sync, and is not recreated before then either. To get a new profile in either case, delete and recreate the `NextDNSProfile`. If you adopted a profile and later removed `spec.profileID`, the operator treats it as created: it recreates it when it is gone, and deletes it when the `NextDNSProfile` is deleted.
+A new profile has a new ID, so devices and DoH/DoT URLs that use the old ID must be updated. If the replacement 404s before its first successful sync, the operator does not replace it again; it reports `ProfileNotFound`. If the confirming read fails for another reason, that error is reported with its own reason: `Unauthorized` (retried at the sync period) or `SyncFailed` (retried every 60 seconds). Adopted profiles (`spec.profileID` set) and observe mode are never recreated. If the API key changed since the last good sync, a 404 may mean the profile is in another NextDNS account rather than deleted, so the operator does not recreate it: it reports `ProfileNotFound`, and the message says the key changed. A status written before this release has no `lastSyncKeyDigest` until the next good sync, and is not recreated before then either; nor is any profile while the installed CRD predates the field (see [Upgrading](#upgrading)). To get a new profile in either case, delete and recreate the `NextDNSProfile`. If you adopted a profile and later removed `spec.profileID`, the operator treats it as created: it recreates it when it is gone, and deletes it when the `NextDNSProfile` is deleted.
 
 The credentials Secret sets **Ready** to False with its own reason, which also labels `nextdns_profiles_sync_errors_total`:
 
