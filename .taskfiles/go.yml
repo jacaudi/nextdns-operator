@@ -44,8 +44,9 @@ tasks:
 
   test:
     desc: Run tests with the race detector
+    deps: [":setup-envtest"]
     cmds:
-      - go test ./... -race
+      - KUBEBUILDER_ASSETS="{{.ENVTEST_ASSETS}}" go test ./... -race
 
   build:
     desc: Build binaries into ./bin/

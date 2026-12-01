@@ -9,6 +9,13 @@ includes:
 
 vars:
   IMG: '{{.IMG | default "nextdns-operator:latest"}}'
+  LOCALBIN: '{{.ROOT_DIR}}/bin'
+  SETUP_ENVTEST_VERSION: v0.25.3  # same commit as controller-runtime in go.mod
+  # Keep the minor equal to the k8s.io/api minor in go.mod (not tracked by Renovate).
+  ENVTEST_K8S_VERSION: 1.37.x
+  SETUP_ENVTEST: '{{.LOCALBIN}}/setup-envtest'
+  # Needs an absolute path: tests run in the package directory, so LOCALBIN must be absolute.
+  ENVTEST_ASSETS: '$({{.SETUP_ENVTEST}} use {{.ENVTEST_K8S_VERSION}} --bin-dir {{.LOCALBIN}} -p path)'
   # Packages held to the coverage floor (carried over from the old CI's
   # component-test call: threshold 70 over these three).
   COVERAGE_PACKAGES: ./internal/controller/... ./internal/nextdns/... ./internal/coredns/...
@@ -74,8 +81,9 @@ tasks:
 
   coverage:
     desc: Fail if coverage of the core packages drops below the floor
+    deps: [setup-envtest]
     cmds:
-      - go test {{.COVERAGE_PACKAGES}} -coverprofile=coverage.out
+      - KUBEBUILDER_ASSETS="{{.ENVTEST_ASSETS}}" go test {{.COVERAGE_PACKAGES}} -coverprofile=coverage.out
       - |
         set -eu
         total=$(go tool cover -func=coverage.out | awk '/^total:/ { sub(/%/, "", $3); print $3 }')
@@ -159,3 +167,15 @@ tasks:
     cmds:
       - kubectl delete -f config/manager/
       - kubectl delete -f config/rbac/
+
+  ## Tools
+
+  setup-envtest:
+    desc: Install setup-envtest at the pinned version
+    cmds:
+      - mkdir -p {{.LOCALBIN}}
+      - GOBIN={{.LOCALBIN}} go install sigs.k8s.io/controller-runtime/tools/setup-envtest@{{.SETUP_ENVTEST_VERSION}}
+    status:
+      # Reinstall when the pinned version changes: the binary embeds its module version.
+      - test -s {{.SETUP_ENVTEST}}
+      - go version -m {{.SETUP_ENVTEST}} | grep -q "setup-envtest[[:space:]]*{{.SETUP_ENVTEST_VERSION}}[[:space:]]"

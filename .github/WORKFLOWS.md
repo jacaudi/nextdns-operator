@@ -16,7 +16,7 @@ graph LR
 
 | Stage | File | What it does |
 |---|---|---|
-| test | `ci-test.yml` | Runs `task ci`: actionlint, yamllint, hadolint, helm lint, golangci-lint, govulncheck, `go test -race`, the 70% coverage floor, and the generated-artifact drift gate |
+| test | `ci-test.yml` | Runs `task ci`: actionlint, yamllint, hadolint, helm lint, golangci-lint, govulncheck, `go test -race` (envtest assets auto-installed under `bin/`; missing assets fail the envtest tests), the 70% coverage floor, and the generated-artifact drift gate |
 | build | `ci-build.yml` | Multi-arch (amd64, arm64) image pushed to GHCR and pinned by digest; stamps `VERSION`/`COMMIT`/`DATE` build args |
 | smoke | `ci-smoke.yml` | `task smoke`: boots the image and checks `--version` |
 | release | `ci-release.yml` | release-please: opens or updates the release PR, and tags when it merges |
@@ -53,6 +53,6 @@ Renovate commits use the `deps:` prefix so dependency bumps cut a patch release.
 ```bash
 task ci          # everything
 task lint        # static checks only
-task test        # go test -race
+task test        # go test -race (installs envtest assets into bin/)
 IMAGE=ghcr.io/jacaudi/nextdns-operator:sha-abc1234 task smoke
 ```
