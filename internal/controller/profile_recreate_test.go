@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,10 +10,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	nextdnsv1alpha1 "github.com/jacaudi/nextdns-operator/api/v1alpha1"
 )
@@ -46,6 +52,8 @@ func syncedProfile(name string, spec nextdnsv1alpha1.NextDNSProfileSpec) *nextdn
 	p.Status.Fingerprint = "fp-" + goneID
 	p.Status.LastSyncTime = &metav1.Time{Time: time.Now().Add(-time.Hour)}
 	p.Status.Setup = &nextdnsv1alpha1.ProfileSetup{}
+	p.Status.AppliedTLDs = []string{"tk"}
+	p.Status.AppliedTLDsDigest = "digest-of-" + goneID
 	return p
 }
 
@@ -93,17 +101,19 @@ func TestRecreate_CreatedProfileDeletedInNextDNS(t *testing.T) {
 
 	res := rig.reconcile(t)
 
-	assert.Equal(t, time.Second, res.RequeueAfter)
+	assert.Equal(t, ctrl.Result{}, res, "the status write enqueues the create; a timer could run it twice")
 	p := rig.profile(t)
 	assert.Empty(t, p.Status.ProfileID)
 	assert.Empty(t, p.Status.Fingerprint)
 	assert.Nil(t, p.Status.LastSyncTime)
 	assert.Nil(t, p.Status.Setup)
+	assert.Nil(t, p.Status.AppliedTLDs)
+	assert.Empty(t, p.Status.AppliedTLDsDigest)
 	recreated := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeProfileRecreated)
 	require.NotNil(t, recreated)
 	assert.Equal(t, metav1.ConditionTrue, recreated.Status)
 	assert.Equal(t, "DeletedInNextDNS", recreated.Reason)
-	assert.Contains(t, recreated.Message, goneID)
+	assert.Contains(t, recreated.Message, "Replaced NextDNS profile "+goneID)
 	ready := apimeta.FindStatusCondition(p.Status.Conditions, ConditionTypeReady)
 	require.NotNil(t, ready)
 	assert.Equal(t, "ProfileRecreating", ready.Reason)
@@ -217,4 +227,42 @@ func TestRecreate_NoLoop(t *testing.T) {
 	assert.Equal(t, "ProfileNotFound", rig.condition(t, ConditionTypeReady).Reason)
 	assertSlowRequeue(t, res)
 	assert.Len(t, drain(rec), 1)
+}
+
+// TestRecreate_OnlyOn404: a sync that fails for another reason does not even
+// read the profile again.
+func TestRecreate_OnlyOn404(t *testing.T) {
+	api, _ := newFakeNextDNS(t, `[]`, "")
+	var confirms int
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/profiles/"+goneID {
+			confirms++
+		}
+		answering(answerUnavailable).ServeHTTP(w, r)
+	})
+	rig, rec := newRecreateRig(t, syncedProfile("only-404", nextdnsv1alpha1.NextDNSProfileSpec{}), h)
+
+	rig.reconcile(t)
+
+	assert.Zero(t, confirms, "no confirming read after a 503")
+	assertNotRecreated(t, rig, rec, api, "SyncFailed")
+}
+
+// TestRecreate_StatusWriteFails: the reset is written before anything else
+// happens; if the write fails, no Event and no create.
+func TestRecreate_StatusWriteFails(t *testing.T) {
+	api, h := goneAPI(t, nil)
+	rig, rec := newRecreateRig(t, syncedProfile("write-fails", nextdnsv1alpha1.NextDNSProfileSpec{}), h)
+	rig.r.Client = interceptor.NewClient(rig.k8s.(client.WithWatch), interceptor.Funcs{
+		SubResourceUpdate: func(context.Context, client.Client, string, client.Object, ...client.SubResourceUpdateOption) error {
+			return apierrors.NewConflict(schema.GroupResource{Group: "nextdns.io", Resource: "nextdnsprofiles"}, "write-fails", nil)
+		},
+	})
+
+	_, err := rig.r.Reconcile(t.Context(), ctrl.Request{NamespacedName: rig.key})
+
+	require.Error(t, err)
+	assert.Equal(t, goneID, rig.profile(t).Status.ProfileID)
+	assert.Empty(t, drain(rec))
+	assert.Zero(t, posts(api))
 }

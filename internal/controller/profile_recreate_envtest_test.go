@@ -54,7 +54,7 @@ func TestEnvtest_RecreateDeletedProfile(t *testing.T) {
 
 	res, err := r.Reconcile(ctx, req)
 	require.NoError(t, err)
-	assert.Equal(t, time.Second, res.RequeueAfter)
+	assert.Equal(t, ctrl.Result{}, res)
 	got := &nextdnsv1alpha1.NextDNSProfile{}
 	require.NoError(t, c.Get(ctx, req.NamespacedName, got))
 	assert.Empty(t, got.Status.ProfileID)
