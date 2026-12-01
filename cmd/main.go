@@ -132,6 +132,7 @@ func main() {
 	if err = (&controller.NextDNSProfileReconciler{
 		Client:                  mgr.GetClient(),
 		Scheme:                  mgr.GetScheme(),
+		Recorder:                mgr.GetEventRecorder("nextdns-operator"),
 		SyncPeriod:              syncDuration,
 		ReferenceGrantAvailable: referenceGrantAvailable,
 	}).SetupWithManager(mgr); err != nil {

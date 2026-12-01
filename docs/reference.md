@@ -261,13 +261,14 @@ At least one day must be set under `times`.
 | **Synced** | Spec successfully applied to NextDNS API | API sync failed (check `message` for details) |
 | **ReferencesResolved** | All referenced lists exist and are ready | One or more list references are missing or not ready |
 | **ObserveOnly** | Profile is in observe-only mode (reading remote, not writing) | Profile is in managed mode |
+| **ProfileRecreated** | The operator replaced a profile it created that was deleted outside the operator; the message names the old ID | Not used: the condition stays True and is overwritten by a later replacement |
 
 A NextDNS API error that retrying cannot fix sets **Ready** (and, in managed mode, **Synced**) to False with its own reason, and the operator retries only at the sync period (`--sync-period`; hourly when it is 0) instead of every 60 seconds. A change to the spec reconciles the profile at once; a new key in the credentials Secret is read at that retry or at the next reconcile (see [Rotating the API key](#rotating-the-api-key)). The same reason labels `nextdns_profiles_sync_errors_total`.
 
 | Reason | Cause | Fix |
 |--------|-------|-----|
 | `Unauthorized` | NextDNS answered 403: the API key is wrong or revoked, or has no access to the profile | Put a valid key in the credentials Secret |
-| `ProfileNotFound` | NextDNS answered 404: the profile was deleted outside the operator, or `spec.profileID` is wrong | Correct `spec.profileID`. In managed mode that works only before `status.profileID` is set; after that the operator keeps using it, so delete and recreate the `NextDNSProfile` |
+| `ProfileNotFound` | NextDNS answered 404: the profile was deleted outside the operator, or `spec.profileID` is wrong. A profile the operator created is recreated instead (see below), unless it never synced successfully | Correct `spec.profileID`. In managed mode that works only before `status.profileID` is set; after that the operator keeps using it, so delete and recreate the `NextDNSProfile` |
 | `SyncFailed` / `ObserveFailed` | Any other NextDNS API error (network, 5xx, 401, rejected body) | Retried every 60 seconds; see `message` |
 
 On deletion, a 404 from NextDNS means the profile is already gone and counts as deleted.
@@ -278,6 +279,13 @@ The credentials Secret sets **Ready** to False with its own reason, which also l
 |--------|-------|-----|
 | `CredentialsNotFound` | The Secret or its key is missing, in the profile's own namespace or a granted one, or the operator could not read the ReferenceGrants (see `message`) | Create the Secret, or correct `credentialsRef`. Retried every 30 seconds |
 | `CredentialsRefNotPermitted` | `credentialsRef` names a Secret in another namespace with no `ReferenceGrant` there allowing it, or the ReferenceGrant API was not served at operator startup | Create the grant (see [Cross-namespace credentials](#cross-namespace-credentials)), or install the CRD and restart the operator. Retried only at the sync period (`--sync-period`; hourly when it is 0); a grant change reconciles the profile at once |
+
+**A created profile deleted in NextDNS is recreated.** If the operator created the profile (no `spec.profileID`) and it had synced successfully at least once, a 404 that a second read confirms makes the operator replace it:
+
+1. The status drops the old `profileID`, `fingerprint`, `setup`, `appliedTLDs` and `lastSyncTime`. **Ready** and **Synced** become False with reason `ProfileRecreating`. **ProfileRecreated** becomes True, and a Warning Event `ProfileRecreated` names the old ID.
+2. The next reconcile, about a second later, creates a new NextDNS profile, applies the whole spec and writes the new `status.profileID`. The connection ConfigMap and any `NextDNSCoreDNS` follow the new ID (see [coredns.md](coredns.md)).
+
+A new profile has a new ID, so devices and DoH/DoT URLs that use the old ID must be updated. If the replacement 404s before its first successful sync, the operator does not replace it again; it reports `ProfileNotFound`. If the confirming read fails for another reason, the error is retried every 60 seconds. Adopted profiles (`spec.profileID` set) and observe mode are never recreated. If you adopted a profile and later removed `spec.profileID`, the operator treats it as created: it recreates it when it is gone, and deletes it when the `NextDNSProfile` is deleted.
 
 ---
 
