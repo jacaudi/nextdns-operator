@@ -38,9 +38,42 @@ TLD entries that an earlier release applied through `/security/tlds`, and that a
 
 The operator honours `status.appliedTLDs` only when `status.appliedTLDsDigest` matches: an HMAC-SHA256 over the profile ID and the IDs, keyed with the profile's API key. A status edit or an API-key rotation makes the operator ignore the record once and write a fresh one on the next sync. TLDs removed from every TLD list in that same window stay on the remote denylist; remove them by hand in the dashboard. The digest proves the operator wrote the record for this profile and key, not that it is the latest one: restoring an older record the operator wrote can make it remove a TLD it applied earlier. A record without a valid digest is cleared from the status.
 
-### Apply the CRDs before upgrading
+### The chart now upgrades the CRDs
 
-Helm installs `chart/crds/` but never upgrades it. Apply the release's CRDs first (`kubectl apply -f chart/crds/`, as for earlier CRD changes). With an older NextDNSProfile CRD the API server drops `status.lastSyncKeyDigest`, so the operator never recreates a profile deleted in NextDNS (it reports `ProfileNotFound` instead).
+The chart's CRDs moved from its `crds/` directory, which Helm installs once and never upgrades, to templates, so `helm upgrade` now applies CRD changes (see [Custom resource definitions](../README.md#custom-resource-definitions) for `crds.install` and `crds.keep`). This release needs it: with an older NextDNSProfile CRD the API server drops `status.lastSyncKeyDigest`, so the operator never recreates a profile deleted in NextDNS (it reports `ProfileNotFound` instead). Helm's CRD switches (`helm install --skip-crds`, `helm show crds`, Flux's `install.crds` and `upgrade.crds`) no longer apply to these CRDs; use `crds.install=false` instead.
+
+The CRDs an earlier chart created carry no Helm ownership metadata, so the first plain `helm upgrade` to this release fails, and the release stays as it was:
+
+```text
+Error: UPGRADE FAILED: unable to continue with update: CustomResourceDefinition "nextdnsallowlists.nextdns.io" in namespace "" exists and cannot be imported into the current release: invalid ownership metadata; ...
+```
+
+Do one of these once; later upgrades need no extra step:
+
+- **Helm 3.17 or later (including Helm 4):** upgrade with `--take-ownership`.
+- **Any Helm 3 or 4:** adopt the CRDs, then upgrade as usual. Use your release name and namespace:
+
+  ```bash
+  for crd in $(kubectl get crd -o name | grep '\.nextdns\.io$'); do
+    kubectl annotate "$crd" --overwrite \
+      meta.helm.sh/release-name=nextdns-operator \
+      meta.helm.sh/release-namespace=nextdns-operator-system
+    kubectl label "$crd" --overwrite app.kubernetes.io/managed-by=Helm
+  done
+  ```
+
+  On Helm 4, if the CRDs were ever updated with `kubectl apply` (as earlier upgrade notes said to), either way fails on a field conflict instead, after updating some CRDs and marking the release revision `failed`:
+
+  ```text
+  Error: UPGRADE FAILED: conflict occurred while applying object /nextdnscorednses.nextdns.io apiextensions.k8s.io/v1, Kind=CustomResourceDefinition: Apply failed with 1 conflict: conflict with "kubectl-client-side-apply" using apiextensions.k8s.io/v1: .spec.versions ...
+  ```
+
+  Run the same upgrade again with `--force-conflicts` added, so Helm takes over those fields. Add it only on this error: when the release was last deployed by Helm 3, Helm 4 rejects the flag (`forceConflicts enabled when serverSideApply disabled`), and plain `--take-ownership` works.
+
+- **Flux:** nothing to do, unless something else (a Kustomization, for example) also applies these CRDs: set `crds.install: false` first, so two controllers don't fight over them. helm-controller takes ownership by default ([`spec.upgrade.disableTakeOwnership`](https://fluxcd.io/flux/components/helm/helmreleases/#upgrade-configuration) defaults to `false`) and forces server-side apply conflicts. If the HelmRelease still reports `invalid ownership metadata`, run the loop above.
+- **`crds.install=false`:** Helm leaves the CRDs alone. Apply this release's CRDs yourself before upgrading (see [Custom resource definitions](../README.md#custom-resource-definitions)).
+
+After the upgrade each CRD carries `helm.sh/resource-policy: keep` (unless `crds.keep=false`), so `helm uninstall` still leaves the CRDs and your custom resources in place, as it did before.
 
 ### CoreDNS resources left by an earlier profile ID
 

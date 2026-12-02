@@ -92,15 +92,18 @@ tasks:
           || { echo "::error::coverage ${total}% is below {{.COVERAGE_THRESHOLD}}%"; exit 1; }
 
   verify-generated:
-    desc: Fail if generated artifacts (deepcopy, CRDs, RBAC, chart copies) are stale
+    desc: Fail if generated artifacts (deepcopy, CRDs, RBAC, chart CRD templates) are stale
     cmds:
       - ./hack/regenerate.sh
       - |
-        paths="api/v1alpha1/zz_generated.deepcopy.go config/ chart/crds/ chart/templates/_values-rbac.tpl"
+        set -f  # pass crd-*.yaml to git as a pathspec: a shell glob misses deleted files
+        paths="api/v1alpha1/zz_generated.deepcopy.go config/ chart/templates/crd-*.yaml chart/templates/_values-rbac.tpl"
         # shellcheck disable=SC2086  # deliberate word split over the path list
-        if ! git diff --quiet -- ${paths}; then
+        untracked=$(git ls-files --others --exclude-standard -- ${paths})  # a new CRD's file; diff misses it
+        if ! git diff --quiet -- ${paths} || [ -n "${untracked}" ]; then
           echo "::error::generated artifacts are stale. Run: ./hack/regenerate.sh" >&2
           git --no-pager diff --stat -- ${paths} >&2
+          [ -z "${untracked}" ] || printf '%s\n' "${untracked}" >&2
           exit 1
         fi
         echo "generated artifacts are up to date"
@@ -113,7 +116,7 @@ tasks:
       - ./hack/regenerate.sh deepcopy
 
   manifests:
-    desc: Generate ClusterRole and CRD manifests, and copy the CRDs into the chart
+    desc: Generate ClusterRole and CRD manifests, and the chart's CRD templates
     cmds:
       - ./hack/regenerate.sh manifests
 

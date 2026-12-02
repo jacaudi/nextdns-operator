@@ -18,6 +18,14 @@ controller:
   replicas: 1
   strategy: Recreate
 
+# -- CustomResourceDefinitions. They are chart templates, so `helm upgrade` upgrades them.
+crds:
+  # -- Install and upgrade the CRDs with the chart. Set false to manage them yourself.
+  install: true
+  # -- Annotate the CRDs helm.sh/resource-policy: keep, so `helm uninstall` (or setting
+  # install: false) leaves them, and every NextDNS custom resource, in place.
+  keep: true
+
 # -- Leader election for HA (active-passive)
 # When enabled with multiple replicas, only one instance processes resources
 leaderElection:

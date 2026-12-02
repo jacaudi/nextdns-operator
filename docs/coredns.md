@@ -9,7 +9,7 @@ Deploy a dedicated CoreDNS instance that forwards DNS queries to NextDNS using t
 > **Migrate:** set `corefile.upstream.primary: DoT`. Egress moves from port 443 to port 853, so allow outbound TCP 853 to NextDNS. The operator does not convert `DoH` to `DoT` for you.
 >
 > - An existing `DoH` object is reported `Ready=False` with reason `UnsupportedProtocol`. The operator does not touch its running ConfigMap, workload, or Service until you change the spec.
-> - **Helm users:** Helm does not upgrade `crds/`, so apply the updated CRDs yourself with `kubectl apply -f chart/crds/`.
+> - **Helm users:** the chart now upgrades its CRDs, after a one-time step on the first upgrade (see [Upgrading](reference.md#the-chart-now-upgrades-the-crds)). With `crds.install=false`, apply the updated CRDs yourself (see [Custom resource definitions](../README.md#custom-resource-definitions)).
 > - **Kubernetes older than 1.30** has no CRD validation ratcheting, so the API server rejects any update to a stored `DoH` object, including unrelated ones, until `primary` is changed to `DoT`. Fix the protocol first, in the same edit.
 
 > **Breaking change in v0.18.0:** Plugin-level fields (`upstream`, `cache`, `metrics`, `logging`, `domainOverrides`) are now grouped under `spec.corefile`. Manifests using the old top-level form will be rejected by CRD validation. See [#122](https://github.com/jacaudi/nextdns-operator/issues/122) for the migration.

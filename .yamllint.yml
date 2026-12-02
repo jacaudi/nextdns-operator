@@ -31,4 +31,3 @@ ignore: |
   templates/
   # controller-gen output (CRDs, RBAC) — generated, not hand-edited.
   config/
-  chart/crds/
