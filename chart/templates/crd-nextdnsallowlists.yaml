@@ -1,7 +1,13 @@
+{{- /* Generated from config/crd/bases/nextdns.io_nextdnsallowlists.yaml by hack/sync-helm-crds.sh: do not edit. */}}
+{{- if .Values.crds.install }}
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
+{{- if .Values.crds.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}
   name: nextdnsallowlists.nextdns.io
 spec:
   group: nextdns.io
@@ -166,3 +172,4 @@ spec:
     storage: true
     subresources:
       status: {}
+{{- end }}

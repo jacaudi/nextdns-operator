@@ -40,7 +40,7 @@ func mayRecreate(profile *nextdnsv1alpha1.NextDNSProfile, syncErr error) bool {
 func keyChangedSinceGoodSync(status *nextdnsv1alpha1.NextDNSProfileStatus, apiKey string) string {
 	switch {
 	case status.LastSyncKeyDigest == "":
-		return "The status has no record of the API key that made the last good sync (or the installed CRD predates status.lastSyncKeyDigest: apply chart/crds), so the operator will not recreate the profile; delete and recreate the NextDNSProfile to get a new one"
+		return "The status has no record of the API key that made the last good sync (or the installed CRD predates status.lastSyncKeyDigest: upgrade the CRDs), so the operator will not recreate the profile; delete and recreate the NextDNSProfile to get a new one"
 	case !hmac.Equal([]byte(status.LastSyncKeyDigest), []byte(syncKeyDigest(apiKey, status.ProfileID))):
 		return "The API key changed since the last good sync, so the operator will not recreate the profile: it may still exist in the old key's NextDNS account. Delete and recreate the NextDNSProfile to create one with the current key"
 	}

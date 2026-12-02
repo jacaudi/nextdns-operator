@@ -122,7 +122,7 @@ func (r *NextDNSCoreDNSReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	}
 
 	// Reject an upstream protocol the operator no longer supports (DoH). The CRD enum
-	// blocks it on new writes, but a stored object, or a Helm install whose crds/ were
+	// blocks it on new writes, but a stored object, or a cluster whose CRDs were
 	// never upgraded, can still carry it. The check is an allowlist so an
 	// unknown value is rejected too. Report it and leave the data plane alone.
 	if coreDNS.Spec.Corefile != nil &&

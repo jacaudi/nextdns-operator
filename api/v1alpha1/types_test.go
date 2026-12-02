@@ -1034,7 +1034,7 @@ func TestCRDListMaxItems(t *testing.T) {
 		})
 	}
 
-	chart, err := os.ReadFile(filepath.Join("..", "..", "chart", "crds", "nextdns.io_nextdnsdenylists.yaml"))
+	chart, err := os.ReadFile(filepath.Join("..", "..", "chart", "templates", "crd-nextdnsdenylists.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(chart), "maxItems: 5000")
 }

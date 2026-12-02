@@ -30,7 +30,7 @@ Changes to the API types (`api/**`) or controller RBAC markers (`internal/**`) r
 
 ```bash
 task generate            # DeepCopy methods (api/v1alpha1/zz_generated.deepcopy.go)
-task manifests           # CRDs + ClusterRole -> config/crd/bases, config/rbac/role.yaml, and copies the CRDs into chart/crds/
+task manifests           # CRDs + ClusterRole -> config/crd/bases, config/rbac/role.yaml, and wraps the CRDs into chart/templates/crd-*.yaml
 task generate-helm-rbac  # regenerate the Helm RBAC template from the kubebuilder role
 ```
 

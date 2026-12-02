@@ -39,7 +39,7 @@
         "/^internal/coredns/corefile(_test)?\\.go$/",
         "/^internal/controller/nextdnscoredns_controller_test\\.go$/",
         "/^api/v1alpha1/nextdnscoredns_types\\.go$/",
-        "/^(config/crd/bases|chart/crds)/nextdns\\.io_nextdnscorednses\\.yaml$/",
+        "/^(config/crd/bases/nextdns\\.io_|chart/templates/crd-)nextdnscorednses\\.yaml$/",
         "/^docs/reference\\.md$/"
       ],
       "matchStrings": [
@@ -66,7 +66,7 @@
       "groupName": "kubernetes-client-libraries"
     },
     {
-      "description": "Regenerate deepcopy, CRDs, RBAC and the chart copies after any update that can change generated output: controller-tools (gomod tracks it through the go.mod tool block), the k8s.io API types the CRDs embed, and the yq that writes the Helm RBAC template. The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
+      "description": "Regenerate deepcopy, CRDs, RBAC and the chart CRD templates after any update that can change generated output: controller-tools (gomod tracks it through the go.mod tool block), the k8s.io API types the CRDs embed, and the yq that writes the Helm RBAC template. The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
       "matchPackageNames": [
         "/^k8s\\.io//",
         "sigs.k8s.io/controller-tools",
@@ -79,7 +79,7 @@
         "fileFilters": [
           "api/v1alpha1/zz_generated.deepcopy.go",
           "config/**",
-          "chart/crds/*.yaml",
+          "chart/templates/crd-*.yaml",
           "chart/templates/_values-rbac.tpl"
         ],
         "executionMode": "branch"

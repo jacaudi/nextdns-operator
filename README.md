@@ -35,6 +35,26 @@ helm install nextdns-operator oci://ghcr.io/jacaudi/charts/nextdns-operator \
   --create-namespace
 ```
 
+#### Custom resource definitions
+
+The chart ships the CRDs as templates, so `helm upgrade` upgrades them together with the operator. Upgrading from a release that installed them from the chart's `crds/` directory needs a one-time step: see [Upgrading](docs/reference.md#the-chart-now-upgrades-the-crds).
+
+| Value | Default | Effect |
+|-------|---------|--------|
+| `crds.install` | `true` | Install and upgrade the CRDs with the chart. Set `false` to manage them yourself. |
+| `crds.keep` | `true` | Annotate the CRDs `helm.sh/resource-policy: keep`, so `helm uninstall` leaves them, and every NextDNS custom resource, in place. Delete them with `kubectl delete crd` only when you mean to delete every NextDNS resource. |
+
+**If the release installed the CRDs with `crds.keep=false`, Helm deletes them**, and with them every NextDNS custom resource in the cluster, on `helm uninstall`, on an upgrade that sets `crds.install=false`, and on a rollback to a release of this chart that had them in `crds/` (Flux's upgrade remediation rolls back on its own).
+
+With `crds.install=false`, apply each release's CRDs before upgrading the chart:
+
+```bash
+git clone --depth 1 --branch v<version> https://github.com/jacaudi/nextdns-operator.git
+kubectl apply --server-side --force-conflicts -f nextdns-operator/config/crd/bases/
+```
+
+`--force-conflicts` takes over fields an earlier `helm install` set on the CRDs. Switching back to `crds.install=true` takes the one-time step in [Upgrading](docs/reference.md#the-chart-now-upgrades-the-crds): `--take-ownership`, plus `--force-conflicts` on Helm 4 when it reports `conflict with "kubectl"`.
+
 ### Local Development
 
 ```bash

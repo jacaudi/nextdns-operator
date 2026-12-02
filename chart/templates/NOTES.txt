@@ -8,8 +8,12 @@ To verify the deployment:
   kubectl get pods -l app.kubernetes.io/name={{ include "bjw-s.common.lib.chart.names.name" . }}
 
 Before creating NextDNSProfile resources, ensure you have:
-1. Installed the CRDs:
-   kubectl apply -f https://raw.githubusercontent.com/jacaudi/nextdns-operator/main/config/crd/bases/
+{{- if .Values.crds.install }}
+1. The CRDs: this chart installs them and upgrades them on `helm upgrade`.
+{{- else }}
+1. Installed this release's CRDs yourself (crds.install=false, so this chart does not):
+   https://github.com/jacaudi/nextdns-operator/tree/v{{ .Chart.AppVersion }}#custom-resource-definitions
+{{- end }}
 
 2. Created a Secret with your NextDNS API key:
    kubectl create secret generic nextdns-credentials \

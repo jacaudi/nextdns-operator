@@ -75,10 +75,11 @@ func TestEnvtest_RecreateDeletedProfile(t *testing.T) {
 	assert.Equal(t, 1, posts(api))
 }
 
-// TestEnvtest_StaleCRDDoesNotRewriteStatusEverySync: Helm does not upgrade
-// chart/crds, so the installed CRD can predate status.lastSyncKeyDigest. The
-// API server then prunes the field; a sync must not treat that as a status
-// change, or every sync writes the status and enqueues the next one.
+// TestEnvtest_StaleCRDDoesNotRewriteStatusEverySync: the installed CRD can
+// predate status.lastSyncKeyDigest (not yet upgraded, or managed outside the
+// chart with crds.install=false). The API server then prunes the field; a
+// sync must not treat that as a status change, or every sync writes the
+// status and enqueues the next one.
 func TestEnvtest_StaleCRDDoesNotRewriteStatusEverySync(t *testing.T) {
 	c := startEnvtest(t)
 	ctx := t.Context()

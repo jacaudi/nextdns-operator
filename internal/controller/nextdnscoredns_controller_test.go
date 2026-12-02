@@ -3741,7 +3741,7 @@ func TestNextDNSCoreDNSReconciler_Reconcile_GatewayReplicas(t *testing.T) {
 }
 
 // A stored object can still carry a protocol the CRD no longer accepts (DoH),
-// for example on a Helm install whose crds/ were never upgraded. The
+// for example on a cluster whose CRDs were never upgraded. The
 // reconciler must report it and leave the running data plane alone.
 func TestNextDNSCoreDNSReconciler_Reconcile_UnsupportedUpstreamProtocol(t *testing.T) {
 	tests := []struct {
