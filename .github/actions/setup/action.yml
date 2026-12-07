@@ -117,7 +117,7 @@ runs:
       shell: bash
       env:
         # renovate: datasource=github-releases depName=hadolint/hadolint
-        VERSION: 2.15.1
+        VERSION: 2.16.1
       run: |
         set -euo pipefail
         sudo curl -sSfLo /usr/local/bin/hadolint \
