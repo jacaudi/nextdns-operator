@@ -1,5 +1,84 @@
 # Changelog
 
+## [1.0.0](https://github.com/jacaudi/nextdns-operator/compare/v0.20.9...v1.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chart:** the first helm upgrade from an earlier chart fails until Helm takes ownership of the existing CRDs, a one-time step that https://github.com/jacaudi/nextdns-operator/blob/main/docs/reference.md#the-chart-now-upgrades-the-crds describes.
+* **controller:** a change to a credentials Secret no longer triggers a reconcile; a rotated API key is used at the profile's next sync, see https://github.com/jacaudi/nextdns-operator/blob/main/docs/reference.md#rotating-the-api-key.
+* **controller:** a NextDNSProfile whose credentialsRef names a Secret in another namespace now needs a ReferenceGrant (gateway.networking.k8s.io/v1) in that namespace, otherwise it reports Ready=False with reason CredentialsRefNotPermitted; see https://github.com/jacaudi/nextdns-operator/blob/main/docs/reference.md#upgrading.
+* **coredns:** `spec.corefile.upstream.primary: DoH` is no longer valid for NextDNSCoreDNS. Set it to `DoT` (same encryption, port 853 instead of 443). Existing DoH objects are reported Ready=False with reason UnsupportedProtocol and their running CoreDNS is left as is until the spec is changed. Helm does not upgrade chart/crds/, so apply the updated CRDs manually with `kubectl apply -f chart/crds/`.
+* **gateway:** clusters with Gateway API CRDs older than v1.6 (routes served only at v1alpha2) now have gateway support disabled and report GatewayAPICRDsMissing on NextDNSCoreDNS resources that set spec.gateway. Upgrade the Gateway API CRDs to v1.6+ and restart the operator.
+
+### Features
+
+* **api:** add NextDNS v1 settings and deprecate ignored security fields ([359dd88](https://github.com/jacaudi/nextdns-operator/commit/359dd880152a142d783a3733fae905604eead124))
+* **chart:** ship the CRDs as templates so helm upgrade upgrades them ([4ad1fd4](https://github.com/jacaudi/nextdns-operator/commit/4ad1fd45cf0428e5c500703e5decbfd0689576ef))
+* **controller:** recreate a created profile deleted in NextDNS ([ffda8cb](https://github.com/jacaudi/nextdns-operator/commit/ffda8cbab2df9a0488986a21aad4756147cdb4df))
+* **controller:** recreate only under the key of the last good sync ([8e126e1](https://github.com/jacaudi/nextdns-operator/commit/8e126e173029346619806de0e1632b888b0f4508))
+* **coredns:** remove DoH upstream protocol from NextDNSCoreDNS ([c60f2ec](https://github.com/jacaudi/nextdns-operator/commit/c60f2ecf58e29687bb6cf73762c6caebbd4e5152))
+* **gateway:** migrate TCPRoute/UDPRoute to Gateway API v1 ([ddfa40a](https://github.com/jacaudi/nextdns-operator/commit/ddfa40a640f83a3c44d45ede2393907e008baa6f))
+* manage the denylist as a domain piece and a TLD piece ([99ee115](https://github.com/jacaudi/nextdns-operator/commit/99ee11551ef49e98193b2ba027a548a497a27c27))
+* send NextDNSTLDList entries through the denylist ([8c1cbb8](https://github.com/jacaudi/nextdns-operator/commit/8c1cbb8e09a16e0cb1bc9979e50156702a3ab786))
+* sync recreation flags and schedule, new security toggles, csam and rotating ad domains ([42f2a88](https://github.com/jacaudi/nextdns-operator/commit/42f2a88494aa117a0b36f84b8e21205dfad39261))
+
+
+### Bug Fixes
+
+* **api:** accept a Punycode last label in domain entries ([9b3ff7c](https://github.com/jacaudi/nextdns-operator/commit/9b3ff7cd8204dde140ca9622dea2160b16ab808d))
+* **api:** bound the Punycode last label and accept uppercase xn-- ([fc1aff3](https://github.com/jacaudi/nextdns-operator/commit/fc1aff3e16132ac00fc730e27032c85c43e9ccea))
+* **build:** bump Go toolchain to 1.26.10 and x/net to v0.62.0 for security fixes ([847bde0](https://github.com/jacaudi/nextdns-operator/commit/847bde022977ba855f696533ce0da9e45fc71053))
+* **chart:** point the generated RBAC template header at task, not make ([4d0f483](https://github.com/jacaudi/nextdns-operator/commit/4d0f4833bcac375548dc2768f0c954270c2fcb33))
+* **chart:** seed namespace values for bjw-s common 5.3.0 ([feeda16](https://github.com/jacaudi/nextdns-operator/commit/feeda16699fb3390b1daa9c9d877da5de03b9e5a))
+* **ci:** pass the App token only to release, as towonel-operator does ([33d0e95](https://github.com/jacaudi/nextdns-operator/commit/33d0e95e36ef6049f7336578c482ffa9148cc10c))
+* **ci:** republish pushes to GHCR with GITHUB_TOKEN, not the App ([67bc607](https://github.com/jacaudi/nextdns-operator/commit/67bc607b013eab2b0c90beff0ec2ea12808ace9f))
+* clear an untrusted appliedTLDs record, harden its digest and check the TLD list cap ([18483af](https://github.com/jacaudi/nextdns-operator/commit/18483af000e7a8b87a5f8fc9a9e79aa2866e3403))
+* clear remote lists on an explicit empty spec list and keep [] through the finalizer ([7223f6c](https://github.com/jacaudi/nextdns-operator/commit/7223f6c08d61c50283bf7b600668e6931e2b40a9))
+* **controller:** keep a pruned key digest from rewriting status every sync ([efa5ff6](https://github.com/jacaudi/nextdns-operator/commit/efa5ff6649f33d130d628495939e4a585c6af10b))
+* **controller:** let the reset's status write start the recreate ([2cec614](https://github.com/jacaudi/nextdns-operator/commit/2cec6145f27b17e2ba63b9a97e92f36010b43fef))
+* **controller:** read Secrets live and drop the cluster-wide Secret list/watch ([a14333e](https://github.com/jacaudi/nextdns-operator/commit/a14333e4fa905128748e76694d62ff748024431d))
+* **controller:** require a ReferenceGrant for a cross-namespace credentialsRef ([305dd2b](https://github.com/jacaudi/nextdns-operator/commit/305dd2be8f7ab26b8f9540f04323a82da01dad09))
+* **controller:** retry terminal API errors hourly when sync is off ([de76ea5](https://github.com/jacaudi/nextdns-operator/commit/de76ea5c75ba4a0fa8de4ae57da432899d9892f8))
+* **controller:** stop fast-retrying terminal NextDNS API errors ([60d3fa6](https://github.com/jacaudi/nextdns-operator/commit/60d3fa6102c18809d19b0eae5040dae4a9970ae4))
+* **coredns:** never delete the current set on a stale read ([0e5127b](https://github.com/jacaudi/nextdns-operator/commit/0e5127bcbe132a28929eb72373dde1e3f84c205c))
+* **coredns:** remove the resources of an earlier profile ID ([600dc85](https://github.com/jacaudi/nextdns-operator/commit/600dc85ac85c4225eb7da76bca1698b2c9a42693))
+* **coredns:** skip only the current name of each kind ([0b69b3b](https://github.com/jacaudi/nextdns-operator/commit/0b69b3bcf626e4154a86dcb4cfe3f65c5e000893))
+* count list entries after normalisation ([e02adc6](https://github.com/jacaudi/nextdns-operator/commit/e02adc660724baffa8020b80270fadfd810e84bd))
+* guard empty NextDNS read responses in observe mode ([69f4eea](https://github.com/jacaudi/nextdns-operator/commit/69f4eea6d1c0c1216c64516c7d48cfd306a4413e))
+* **nextdns:** treat a 404 on a stale rewrite delete as already gone ([928f43a](https://github.com/jacaudi/nextdns-operator/commit/928f43af6c05e85090d452371eb23eb495f27127))
+* normalise list IDs, validate the recreation schedule and harden observe reads ([d720525](https://github.com/jacaudi/nextdns-operator/commit/d720525d68c47499fae1ed81ffe462747e804c4c))
+* refuse an empty denylist read before replacing it ([9ee93d2](https://github.com/jacaudi/nextdns-operator/commit/9ee93d2ea5ea5f9eb107e27509d7d375ededa57d))
+* **renovate:** group controller-tools with the k8s libraries and regenerate on k8s and yq bumps ([d4a4d2f](https://github.com/jacaudi/nextdns-operator/commit/d4a4d2fe23605b6a52a97e74137c0a0a18918fb6))
+* **renovate:** regenerate with hack/regenerate.sh and go tool controller-gen ([3aa65a0](https://github.com/jacaudi/nextdns-operator/commit/3aa65a09e45ce7c64b0b16d85b6c5c5c549af72f)), closes [#166](https://github.com/jacaudi/nextdns-operator/issues/166)
+* skip nil rewrites when syncing ([a6d91de](https://github.com/jacaudi/nextdns-operator/commit/a6d91de9404b8320c461f8435069e6ad89603de6))
+* trust status.appliedTLDs only with a valid digest, cap lists at 5000 and skip no-op denylist PUTs ([dad44e7](https://github.com/jacaudi/nextdns-operator/commit/dad44e7c7abf55d4af7b30da6c9b430deb27a1a4))
+
+
+### Refactors
+
+* **cmd:** drop the now-unused gocyclo nolint on main ([88e9621](https://github.com/jacaudi/nextdns-operator/commit/88e96216cf7e8affeb398c95fd1701c1a1ab4b96))
+
+
+### Dependencies
+
+* move to github.com/jacaudi/nextdns v1.0.0 ([4c06556](https://github.com/jacaudi/nextdns-operator/commit/4c065568f771dce612e83ce7c7893cc371b70332))
+* Update dependency go to v1.27.4 ([#177](https://github.com/jacaudi/nextdns-operator/issues/177)) ([59c4ffd](https://github.com/jacaudi/nextdns-operator/commit/59c4ffde1536755079cdbfd6970c500061924d01))
+* Update dependency helm/helm to v4 ([593a71b](https://github.com/jacaudi/nextdns-operator/commit/593a71b01015d5b65d33d173e0768b0c2f1ec5e0))
+* Update dependency helm/helm to v4.3.2 ([#178](https://github.com/jacaudi/nextdns-operator/issues/178)) ([294bedd](https://github.com/jacaudi/nextdns-operator/commit/294bedd6c95f7bf71f5b329053e4deca8f67155c))
+* Update GitHub Actions ([c55beb4](https://github.com/jacaudi/nextdns-operator/commit/c55beb4c05c6e5c2d6b78aaf537bbcd19ce514c0))
+* Update go-toolchain to v1.27.3 ([5cbb4d7](https://github.com/jacaudi/nextdns-operator/commit/5cbb4d7d88c97347f7b91071590e9d11ecfdbbf1))
+* Update Helm release common to v5.3.0 ([87fbb64](https://github.com/jacaudi/nextdns-operator/commit/87fbb647d351befc5f56f550108cf42e6061ed0a))
+* Update kubernetes-client-libraries ([0954be3](https://github.com/jacaudi/nextdns-operator/commit/0954be3b629c6ad80b42cc2800afa9d71dfaa9ee))
+* Update mirror.gcr.io/coredns/coredns Docker tag to v1.15.0 ([ced801d](https://github.com/jacaudi/nextdns-operator/commit/ced801d239fcc5d3c153be8fbabf5b3f2c194614))
+* Update module github.com/prometheus/client_golang to v1.25.0 ([50703b4](https://github.com/jacaudi/nextdns-operator/commit/50703b4519aeac8c4c728046ede13a699484b1ab))
+* Update module golang.org/x/vuln to v1.10.0 ([9636f67](https://github.com/jacaudi/nextdns-operator/commit/9636f67a5fded44e79d9a2c0e93e3beb926260ea))
+* Update module sigs.k8s.io/controller-runtime to v0.25.3 ([#180](https://github.com/jacaudi/nextdns-operator/issues/180)) ([67f0282](https://github.com/jacaudi/nextdns-operator/commit/67f028214e54c66910c1bfa7f6dca25761f66f94))
+* Update module sigs.k8s.io/controller-tools to v0.23.0 ([1bceaa4](https://github.com/jacaudi/nextdns-operator/commit/1bceaa4d5095bdfd80e3687a2507ab16c17c624c))
+* Update module sigs.k8s.io/gateway-api to v1.7.0 ([7b714eb](https://github.com/jacaudi/nextdns-operator/commit/7b714eb044ef82f0dae1e33919268ed4c6f27452))
+* upgrading helm/helm from v4.3.2 to v4.3.3 ([#201](https://github.com/jacaudi/nextdns-operator/issues/201)) ([9cb3eeb](https://github.com/jacaudi/nextdns-operator/commit/9cb3eeb83e45e0199499a081ba59e7c016b22518))
+* upgrading kubernetes-client-libraries ([#183](https://github.com/jacaudi/nextdns-operator/issues/183)) ([70a2420](https://github.com/jacaudi/nextdns-operator/commit/70a2420c069f53fb971aa0c293cc17917338049a))
+
 ## [0.20.9](https://github.com/jacaudi/nextdns-operator/compare/v0.20.8...v0.20.9) (2026-08-23)
 
 ## [0.20.8](https://github.com/jacaudi/nextdns-operator/compare/v0.20.7...v0.20.8) (2026-08-16)
