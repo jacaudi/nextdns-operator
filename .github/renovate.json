@@ -6,9 +6,6 @@
     "github>jacaudi/renovate-config:kubernetes",
     "github>jacaudi/renovate-config:automerge"
   ],
-  "semanticCommitType": "deps",
-  "semanticCommitScope": null,
-  "commitMessagePrefix": "deps:",
   "customManagers": [
     {
       "customType": "regex",
