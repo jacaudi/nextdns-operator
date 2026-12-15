@@ -97,7 +97,7 @@ runs:
         # older builds fail with "export data version 5 is greater than
         # maximum supported version 4". Renovate groups this pin with the Go
         # toolchain so one PR moves both.
-        VERSION: 2.15.0
+        VERSION: 2.16.0
       run: |
         set -euo pipefail
         curl -sSfL "https://github.com/golangci/golangci-lint/releases/download/v${VERSION}/golangci-lint-${VERSION}-linux-amd64.tar.gz" \
@@ -109,7 +109,7 @@ runs:
       shell: bash
       env:
         # renovate: datasource=go depName=golang.org/x/vuln
-        VERSION: v1.10.0
+        VERSION: v1.11.0
       run: go install "golang.org/x/vuln/cmd/govulncheck@${VERSION}"
 
     - name: Install hadolint
