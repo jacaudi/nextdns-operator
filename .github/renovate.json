@@ -63,6 +63,13 @@
       "groupName": "kubernetes-client-libraries"
     },
     {
+      "description": "k8s.io/kube-openapi has no releases, so Renovate offers its master pseudo-version, which tracks the next Kubernetes minor: in #190 it moved kube-openapi to structured-merge-diff/v7 while k8s.io/apimachinery v0.37.4 still needs v6, and the build broke. Its version comes from the k8s.io/* modules' own go.mod: a k8s.io/api bump raises it through go get and go mod tidy.",
+      "matchPackageNames": [
+        "k8s.io/kube-openapi"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Regenerate deepcopy, CRDs, RBAC and the chart CRD templates after any update that can change generated output: controller-tools (gomod tracks it through the go.mod tool block), the k8s.io API types the CRDs embed, and the yq that writes the Helm RBAC template. The runner image has go but no task; the command must match RENOVATE_ALLOWED_COMMANDS in home-ops kubernetes/main/apps/renovate-system/resources/github.yaml.",
       "matchPackageNames": [
         "/^k8s\\.io//",
