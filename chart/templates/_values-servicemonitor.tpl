@@ -6,7 +6,11 @@ Build serviceMonitor structure from flat values
 serviceMonitor:
   main:
     enabled: true
-    serviceName: main
+    # By identifier: the library resolves it to the rendered Service name,
+    # which is what the Service's app.kubernetes.io/service label carries.
+    # serviceName would be taken as that name verbatim.
+    service:
+      identifier: main
     endpoints:
       - port: metrics
         scheme: http
