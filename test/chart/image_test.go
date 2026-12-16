@@ -3,6 +3,7 @@ package chart_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -24,9 +25,10 @@ func TestDeploymentImage(t *testing.T) {
 		tag  string // image.tag; empty leaves the chart default
 		want string
 	}{
-		{name: "default is v + appVersion", want: imageRepo + ":v" + appVersion(t)},
+		{name: "default is v + appVersion", want: imageRepo + ":v" + strings.TrimPrefix(appVersion(t), "v")},
 		{name: "explicit v tag", tag: "v9.9.9", want: imageRepo + ":v9.9.9"},
-		{name: "explicit bare tag is not prefixed", tag: "1.2.3", want: imageRepo + ":1.2.3"},
+		// "1.0" also guards the template's quote: unquoted, YAML re-reads it as 1.
+		{name: "explicit bare tag is verbatim", tag: "1.0", want: imageRepo + ":1.0"},
 		{name: "explicit tag@digest", tag: "v1.0.0@" + digest, want: imageRepo + ":v1.0.0@" + digest},
 	}
 	for _, tc := range cases {
