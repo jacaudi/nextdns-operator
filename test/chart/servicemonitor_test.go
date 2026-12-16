@@ -101,30 +101,13 @@ func TestServiceMonitorSelectsMetricsService(t *testing.T) {
 // render runs `helm template` and returns the Services and ServiceMonitors.
 func render(t *testing.T, release string, set []string) ([]corev1.Service, []serviceMonitor) {
 	t.Helper()
-	statChart(t)
-	args := []string{"template", release, chartDir, "--namespace", "chart-test"}
+	var flags []string
 	for _, s := range set {
-		args = append(args, "--set", s)
+		flags = append(flags, "--set", s)
 	}
-	cmd := exec.CommandContext(t.Context(), "helm", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("helm %v: %v\n%s\n(missing chart dependencies? run: task repo:chart:deps)", args, err, stderr.String())
-	}
-
 	var services []corev1.Service
 	var monitors []serviceMonitor
-	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(out), 4096)
-	for {
-		var doc json.RawMessage
-		if err := dec.Decode(&doc); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			t.Fatalf("decode rendered chart: %v", err)
-		}
+	for _, doc := range renderDocs(t, release, flags...) {
 		var meta metav1.TypeMeta
 		decode(t, doc, &meta)
 		switch meta.Kind {
@@ -139,6 +122,35 @@ func render(t *testing.T, release string, set []string) ([]corev1.Service, []ser
 		}
 	}
 	return services, monitors
+}
+
+// renderDocs runs `helm template` with the given extra flags and returns every
+// rendered document.
+func renderDocs(t *testing.T, release string, flags ...string) []json.RawMessage {
+	t.Helper()
+	statChart(t)
+	args := append([]string{"template", release, chartDir, "--namespace", "chart-test"}, flags...)
+	cmd := exec.CommandContext(t.Context(), "helm", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("helm %v: %v\n%s\n(missing chart dependencies? run: task repo:chart:deps)", args, err, stderr.String())
+	}
+
+	var docs []json.RawMessage
+	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(out), 4096)
+	for {
+		var doc json.RawMessage
+		if err := dec.Decode(&doc); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			t.Fatalf("decode rendered chart: %v", err)
+		}
+		docs = append(docs, doc)
+	}
+	return docs
 }
 
 func decode(t *testing.T, doc json.RawMessage, v any) {
