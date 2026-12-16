@@ -8,7 +8,7 @@ global: {}
 # -- Container image configuration
 image:
   repository: ghcr.io/jacaudi/nextdns-operator
-  # -- Overrides the image tag (default is the chart appVersion)
+  # -- Overrides the image tag, used verbatim (tag or tag@digest). Default: "v" + the chart appVersion.
   tag: ""
   pullPolicy: IfNotPresent
 

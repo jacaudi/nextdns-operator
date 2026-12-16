@@ -13,7 +13,8 @@ controllers:
       main:
         image:
           repository: {{ .Values.image.repository }}
-          tag: {{ .Values.image.tag | default .Chart.AppVersion }}
+          {{- /* ci-build tags images v<semver>; appVersion is bare. An explicit image.tag renders verbatim. */}}
+          tag: {{ .Values.image.tag | default (printf "v%s" (.Chart.AppVersion | trimPrefix "v")) | quote }}
           pullPolicy: {{ .Values.image.pullPolicy }}
         args:
           {{- if .Values.leaderElection.enabled }}
