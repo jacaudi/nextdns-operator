@@ -63,7 +63,7 @@
       "groupName": "kubernetes-client-libraries"
     },
     {
-      "description": "k8s.io/kube-openapi has no releases, so Renovate offers its master pseudo-version, which tracks the next Kubernetes minor: in #190 it moved kube-openapi to structured-merge-diff/v7 while k8s.io/apimachinery v0.37.4 still needs v6, and the build broke. Its version comes from the k8s.io/* modules' own go.mod: a k8s.io/api bump raises it through go get and go mod tidy.",
+      "description": "k8s.io/kube-openapi has no releases, so Renovate offers its latest master pseudo-version, which runs ahead of every released k8s.io version: in #190 it moved kube-openapi to structured-merge-diff/v7 while k8s.io/apimachinery v0.37.4 still needs v6, and the build broke. Its version comes from the go.mod of k8s.io/apimachinery and k8s.io/client-go: when the kubernetes-client-libraries group bumps them, go get and go mod tidy raise it.",
       "matchPackageNames": [
         "k8s.io/kube-openapi"
       ],
