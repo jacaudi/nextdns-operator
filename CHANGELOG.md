@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/jacaudi/nextdns-operator/compare/v1.0.0...v1.0.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **chart:** default the image tag to v + appVersion ([c186ba4](https://github.com/jacaudi/nextdns-operator/commit/c186ba4f0abb0fb9c882109bed32de23e69edeb7))
+
 ## [1.0.0](https://github.com/jacaudi/nextdns-operator/compare/v0.20.9...v1.0.0) (2026-12-16)
 
 
