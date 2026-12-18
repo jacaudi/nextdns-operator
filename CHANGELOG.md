@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/jacaudi/nextdns-operator/compare/v1.0.1...v1.0.2) (2026-12-18)
+
+
+### Dependencies
+
+* **renovate:** upgrading googleapis/release-please-action from v5.0.2 to v5.0.3 ([#209](https://github.com/jacaudi/nextdns-operator/issues/209)) ([b49ca54](https://github.com/jacaudi/nextdns-operator/commit/b49ca5481b3835cabb16f7e3ba8f539b76d8dbf6))
+
 ## [1.0.1](https://github.com/jacaudi/nextdns-operator/compare/v1.0.0...v1.0.1) (2026-12-17)
 
 
