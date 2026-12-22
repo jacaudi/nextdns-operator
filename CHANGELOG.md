@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2](https://github.com/jacaudi/nextdns-operator/compare/v1.0.1...v1.0.2) (2026-12-22)
+
+
+### Dependencies
+
+* **renovate:** upgrading googleapis/release-please-action from v5.0.2 to v5.0.3 ([#209](https://github.com/jacaudi/nextdns-operator/issues/209)) ([b49ca54](https://github.com/jacaudi/nextdns-operator/commit/b49ca5481b3835cabb16f7e3ba8f539b76d8dbf6))
+* **renovate:** upgrading sigs.k8s.io/gateway-api from v1.7.0 to v1.7.1 ([#213](https://github.com/jacaudi/nextdns-operator/issues/213)) ([7fb890c](https://github.com/jacaudi/nextdns-operator/commit/7fb890c0911eed823fa17a243430bab1efa6cdb2))
+
 ## [1.0.1](https://github.com/jacaudi/nextdns-operator/compare/v1.0.0...v1.0.1) (2026-12-17)
 
 
